@@ -3,7 +3,7 @@ name: slop-no-more
 description: Rewrite or review human-facing writing (papers, reflections, statements, application essays, cover letters, emails, posts, docs, fiction) so it reads as written by a specific person for a specific reader, without changing what it says. Use when the user asks to humanize, de-AI, unslop, or make text sound less like ChatGPT or AI; when text was flagged by an AI detector (ZeroGPT, GPTZero, Turnitin); when asked whether a draft reads as AI-written; or when writing new prose that must not read as machine-made.
 license: MIT
 metadata:
-  version: "1.9.0"
+  version: "1.9.1"
 ---
 
 # Slop No More
@@ -33,7 +33,7 @@ If the user names a file, write the final text to a new file next to it (`<name>
 
 ## Preferences
 
-Before anything else, read `preferences.md` in this skill's folder, then `~/.claude/slop-no-more/preferences.md` if it exists (Claude Code only; it wins where they differ). The front matter can ban punctuation (`semicolon`, `dash`, `colon`, `parenthesis`, `exclamation`), cap sentence length, and set `contractions: yes` or `no`. The notes below it are standing rules about wording and tone. Preferences override this skill's style advice: with semicolons banned, join sentences with "and", "but", "which", or a comma, or leave them separate; with dashes banned, use none at all, and skip the "widen the punctuation" move. An instruction in the current request overrides the file. The scanner reads the same files and lists every break under **PREFS**.
+Before anything else, run `python3 scripts/slopscan.py prefs` from this skill's folder. It prints `preferences.md` from this folder, then `~/.claude/slop-no-more/preferences.md` if it exists (that one wins where they differ), then the rules in force, and it always exits 0. Don't `cat` the files yourself: the second file usually doesn't exist outside Claude Code, so the command fails even though the first file was read. If you can't run scripts, read `preferences.md` directly. Outside Claude Code, prefix scanner commands with `SLOP_NO_MORE_BUNDLED_PREFS=1` so the scanner uses only this skill's bundled preferences. The front matter can ban punctuation (`semicolon`, `dash`, `colon`, `parenthesis`, `exclamation`), cap sentence length, and set `contractions: yes` or `no`. The notes below it are standing rules about wording and tone. Preferences override this skill's style advice: with semicolons banned, join sentences with "and", "but", "which", or a comma, or leave them separate; with dashes banned, use none at all, and skip the "widen the punctuation" move. An instruction in the current request overrides the file. The scanner reads the same files and lists every break under **PREFS**. Preferences apply to everything you write while this skill is loaded, short answers and numbered question sets included. Before sending, run `scan` on the final text (or check by eye if you can't run scripts) and fix every PREFS break. A banned semicolon in the reply is a failure even when the text is two sentences long.
 
 ## The contract
 
@@ -92,7 +92,7 @@ Go paragraph by paragraph and keep each point in its place. Restate every senten
 5. Read it aloud in your head. Any sentence nobody would say or write in an email gets redone.
 6. Re-scan. Do at most two targeted passes. Beyond that the text drifts from the author and the meaning.
 7. **Meaning check.** For rewrites over about 800 words, and for any academic, application, or cover-letter text, give a subagent the text of `prompts/meaning_check.txt` followed by the original under `=== ORIGINAL ===` and the rewrite under `=== REWRITE ===`, and nothing else: no plan, ledger, notes, or drafts. It compares claims only (facts, numbers, names, hedges and modal strength, concrete details, dialogue) and counts intensifiers and evaluative adjectives as voice. Apply the findings that pass the contract in one pass, writing each restored point in the rewrite's own voice, then re-run `diff`. A finding restores content, never wording: it may not bring back the original's intensifiers, evaluative adjectives, or stock phrasing as "meaning". A rewrite that says "a huge help" where the original said "invaluable", or "study human health in depth" where it said "a deep understanding of", makes the same claim, so neither word goes back in. A dropped "I am confident that…" is different: without it the claim reads as plain fact, so the frame returns. Don't run a separate style or tells review here; steps 1–6 cover the tells. Without subagents (a Claude.ai upload, for example), make the same claims-only comparison as a separate pass before returning: put the original and the rewrite side by side, check them sentence by sentence against the kinds of difference `prompts/meaning_check.txt` lists, and apply what you find under the same rules.
-8. Optional cross-family review: `scripts/cross_review.sh ORIGINAL REWRITE` asks a different model family (Codex or Gemini CLI, if installed) to point out remaining tells and meaning changes. A model hears another model's accent better than its own. Weigh its findings and don't hand the rewrite over to it. Its meaning findings fall under step 7's rule: restore content, never the original's wording. If no CLI is installed, the script prints a prompt the user can paste into another model's chat. Mention that option rather than skipping it silently.
+8. Optional cross-family review: When the user asks to send the draft to a different model for a second opinion, run `bash scripts/cross_review.sh ORIGINAL REWRITE` from Claude or add `--from-gpt` before the filenames from Codex or ChatGPT. The script uses Codex or Gemini from Claude and Gemini from GPT. Weigh its findings and restore content under step 7's rule without restoring the original wording. If no eligible CLI is installed, offer the prompt in `prompts/cross_review.txt` for a manual review in a different model family.
 
 ### 7. Return
 Give the final text (or write the file), then brief notes:
@@ -123,7 +123,7 @@ Aim at the human band, not the opposite pole. Over-correction is its own fingerp
 | `references/genres.md` | Step 1: conventions and top tells per genre |
 | `references/fiction.md` | Stories, personal narrative, creative nonfiction |
 | `references/evidence.md` | When the user asks why, or you need the numbers behind a rule |
-| `preferences.md` | Always, before step 1: the user's standing punctuation and wording rules |
+| `preferences.md` | Always, before step 1, through `slopscan.py prefs`: the user's standing punctuation and wording rules |
 | `scripts/slopscan.py` | `scan`, `diff`, `outline` (openings and endings), `overlap` (shared wording with sources), `profile` (draft vs writing sample), preference and limit checks; reads .txt, .md, .docx; Python 3 standard library only |
 | `prompts/meaning_check.txt` | Step 7: the meaning-check subagent's prompt, sent as written |
-| `scripts/cross_review.sh` | Optional review by a different model family (Codex or Gemini CLI) |
+| `scripts/cross_review.sh` | Optional review by a different model family at the user's request (Codex or Gemini CLI) |

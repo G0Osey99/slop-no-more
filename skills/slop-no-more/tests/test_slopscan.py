@@ -291,6 +291,24 @@ class PrefsAndLimitsTests(unittest.TestCase):
         self.assertEqual(st, dict(words="OVER", sentences="UNDER", pages="ok"))
         self.assertEqual([c for c in lim["checks"] if c["limit"] == "words"][0]["over_by_words"], 11)
 
+    def test_prefs_command_survives_missing_files(self):
+        import io, contextlib, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            real = os.path.join(d, "preferences.md")
+            with open(real, "w") as fh:
+                fh.write("---\nban: semicolon\n---\n")
+            saved = list(S.PREF_PATHS)
+            S.PREF_PATHS[:] = [real, os.path.join(d, "missing.md")]
+            try:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = S.main(["slopscan.py", "prefs"])
+            finally:
+                S.PREF_PATHS[:] = saved
+        self.assertEqual(code, 0)
+        self.assertIn("ban: semicolon", out.getvalue())
+        self.assertIn("(no file at", out.getvalue())
+
     def test_scan_and_diff_carry_prefs_and_limits(self):
         prefs = dict(ban={"semicolon", "dash"}, sources=["x"], words_per_page=275)
         r = S.scan(PLAIN, prefs=prefs, limits=dict(words=(None, 20)))

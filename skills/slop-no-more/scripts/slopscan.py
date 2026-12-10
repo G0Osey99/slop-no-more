@@ -12,10 +12,12 @@ Usage:
   scan and diff also take hard limits (checked on the scanned text / the rewrite):
       --words 375 | --words 300-375   --pages 2-3   --sentences 3
   and apply preferences.md (this skill's folder, then ~/.claude/slop-no-more/preferences.md):
+      SLOP_NO_MORE_BUNDLED_PREFS=1 skips the Claude Code override
       --prefs FILE adds one more file on top; --no-prefs ignores the defaults
   slopscan.py outline FILE          # first and last sentence of every paragraph (outline test, endings)
   slopscan.py overlap PAPER SOURCE [SOURCE ...] [--min 8]   # wording shared with readings, quotes excluded
   slopscan.py profile SAMPLE DRAFT  # how the draft differs from a sample of the author's own writing
+  slopscan.py prefs                 # print every preferences file found and the rules in force; always exits 0
 
 Genre aliases: essay = general, email = professional, post = casual. Each genre has its own human
 bands and its own set of scored checks (data/human_bands.json; INFO_IN below).
@@ -1327,6 +1329,27 @@ def read_docx(path):
     return "\n\n".join(paras)
 
 
+def print_pref_files(paths, prefs):
+    """Show each preferences file that exists, then the rules the scanner will enforce.
+    A missing file is reported, never an error, so this is the safe way to read preferences."""
+    for path in paths:
+        path = os.path.normpath(os.path.expanduser(path))
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError:
+            print("(no file at %s)" % path)
+            continue
+        print("=== %s ===" % path)
+        print(text.rstrip() + "\n")
+    if prefs is None:
+        print("IN FORCE  none (--no-prefs)")
+        return
+    print("IN FORCE  ban: %s   max_sentence_words: %s   contractions: %s" % (
+        ", ".join(sorted(prefs["ban"])) or "none", prefs["max_sentence_words"] or "none",
+        prefs["contractions"] or "genre default"))
+
+
 def main(argv):
     if len(argv) < 2 or argv[1] in ("-h", "--help"):
         print(__doc__); return 0
@@ -1344,10 +1367,15 @@ def main(argv):
     valued = {"--genre", "--top", "--protect", "--prefs", "--words", "--pages", "--sentences", "--min"}
     args = [a for i, a in enumerate(argv[2:], 2) if not a.startswith("--") and argv[i - 1] not in valued]
     paths = [] if "--no-prefs" in argv else list(PREF_PATHS)
+    if os.environ.get("SLOP_NO_MORE_BUNDLED_PREFS") == "1":
+        paths = paths[:1]
     if "--prefs" in argv:
         paths.append(argv[argv.index("--prefs") + 1])
     prefs = load_prefs(paths) if paths else None
     limits = {k: parse_range(argv[argv.index("--" + k) + 1]) for k in ("words", "pages", "sentences") if "--" + k in argv} or None
+    if cmd == "prefs":
+        print_pref_files(paths, prefs)
+        return 0
     if cmd == "scan":
         r = scan(read(args[0]), genre=genre, top=top, prefs=prefs, limits=limits)
         print(json.dumps(r, indent=1)) if as_json else print_scan(r)
