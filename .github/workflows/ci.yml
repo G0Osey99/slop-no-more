@@ -44,4 +44,4 @@ jobs:
       - name: Installer dry run
         run: bash install.sh --dry-run > /dev/null
       - name: Validate skill format
-        run: npx -y skills-ref@latest validate skills/slop-no-more
+        run: npx -y skills-ref@0.1.5 validate skills/slop-no-more
