@@ -80,6 +80,15 @@ class DiffTests(unittest.TestCase):
         self.assertIn("name:Athanasius", d["missing_locked"])
         self.assertIn("num:2019", d["new_locked"])
 
+    def test_flags_name_correction(self):
+        d = S.diff("Dali and Shultz argued about the frame.", "Dalí and Schulz argued about the frame.")
+        self.assertTrue(any(x.startswith("name:") for x in d["missing_locked"]))
+        self.assertTrue(any(x.startswith("name:") for x in d["new_locked"]))
+
+    def test_protected_time_preposition_is_locked(self):
+        d = S.diff("Send the IDs before Friday.", "Send the IDs by Friday.", protect=["before Friday"])
+        self.assertIn("protected:before Friday", d["missing_locked"])
+
     def test_sentence_position_does_not_matter(self):
         new = "The list was confirmed by Athanasius's Festal Letter 39 (AD 367). God's word is truth (John 17:17). In kanōn Paul wrote \"the sun rose\"."
         self.assertEqual(S.diff(self.ORIG, new)["missing_locked"], [])
@@ -379,6 +388,15 @@ class PrefsAndLimitsTests(unittest.TestCase):
                 diff = ["slopscan.py", "diff", str(text), str(text), "--no-prefs", "--strict"]
                 self.assertEqual(S.main(diff + ["--protect", "absent"]), 1)
                 self.assertEqual(S.main(diff + ["--protect", "the rest"]), 0)
+                a = Path(td, "a.txt"); b = Path(td, "b.txt")
+                a.write_text("Dali argued that the dose was 5 mg.")
+                b.write_text("The artist argued that the dose was five milligrams.")
+                self.assertEqual(S.main(["slopscan.py", "diff", str(a), str(b),
+                                         "--no-prefs", "--strict"]), 1)
+                a.write_text("the plan is clear")
+                b.write_text("the plan is easy to follow")
+                self.assertEqual(S.main(["slopscan.py", "diff", str(a), str(b),
+                                         "--no-prefs", "--strict"]), 0)
 
     def test_prefs_command_survives_missing_files(self):
         import io, contextlib, tempfile

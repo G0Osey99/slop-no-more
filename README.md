@@ -62,7 +62,7 @@ The [scoped editing procedure](skills/slop-no-more/references/scoped-edits.md) k
 
 ## Preferences
 
-`skills/slop-no-more/preferences.md` holds standing rules the skill follows on every piece: banned punctuation (`semicolon`, `dash`, `colon`, `parenthesis`, `exclamation`), an optional sentence-length cap, a contractions setting, and free-text notes on wording. It ships blank. Fill it in before zipping for Claude Desktop, or keep a personal copy at `$SLOP_NO_MORE_PREFS`, `~/.config/slop-no-more/preferences.md`, or `~/.claude/slop-no-more/preferences.md`. Preferences override the skill's style advice. Run `prefs` to inspect the effective settings. Use the same repeatable `--prefs FILE` options when checking the edit. `--strict` makes failed machine-checkable preferences or limits return a nonzero status.
+`skills/slop-no-more/preferences.md` holds standing rules the skill follows on every piece: banned punctuation (`semicolon`, `dash`, `colon`, `parenthesis`, `exclamation`), an optional sentence-length cap, a contractions setting, and free-text notes on wording. It ships blank. Fill it in before zipping for Claude Desktop, or keep a personal copy at `$SLOP_NO_MORE_PREFS`, `~/.config/slop-no-more/preferences.md`, or `~/.claude/slop-no-more/preferences.md`. Preferences override the skill's style advice. Run `prefs` to inspect the effective settings. Use the same repeatable `--prefs FILE` options when checking the edit. `--strict` makes failed machine-checkable preferences or limits return a nonzero status, and `diff --strict` also fails on dropped names, numbers, references, and lists.
 
 Paths under `benchmark/` cited in `references/evidence.md` refer to the private development repo and are not included here.
 

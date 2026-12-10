@@ -12,7 +12,8 @@ Usage:
   scan and diff also take hard limits (checked on the scanned text / the rewrite):
       --words 375 | --words 300-375   --pages 2-3   --sentences =3
       Bare numbers are maxima. Use =N for an exact count.
-      --strict exits 1 on preference violations, failed limits, or absent protected terms.
+      --strict exits 1 on preference violations, failed limits, absent protected terms, or
+      literal changes (dropped names, numbers, references, or flattened lists).
   and apply preferences.md (this skill's folder, then $SLOP_NO_MORE_PREFS,
   ~/.config/slop-no-more/preferences.md, or ~/.claude/slop-no-more/preferences.md):
       SLOP_NO_MORE_BUNDLED_PREFS=1 skips every personal preference file
@@ -1547,10 +1548,21 @@ def main(argv):
         print(json.dumps(result, indent=1))
     else:
         printer(result)
+    structure = result.get("structure") or {}
+    lists_dropped = (structure.get("after", {}).get("list_items", 0)
+                     < structure.get("before", {}).get("list_items", 0))
+    literal_fail = (
+        result.get("missing_locked")
+        or result.get("quantity_changes")
+        or result.get("quantity_context_changes")
+        or [x for x in result.get("new_locked", []) if not x.startswith("quote:")]
+        or lists_dropped
+    )
     if opts.strict and (
         (result["prefs"] or {}).get("violations")
         or any(check["status"] != "ok" for check in (result["limits"] or {}).get("checks", []))
         or any(not term["after"] for term in result.get("protected", []))
+        or literal_fail
     ):
         return 1
     return 0
