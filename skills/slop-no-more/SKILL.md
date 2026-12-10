@@ -4,7 +4,7 @@ description: Rewrite or review human-facing writing (papers, reflections, statem
 license: MIT
 compatibility: Any host that implements the Agent Skills format and can run local commands (Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode, DeepSeek Harness). Python 3.8+ for scripts; no network access; reads .txt, .md and .docx.
 metadata:
-  version: "1.9.5"
+  version: "1.9.6"
 ---
 
 # Slop No More
@@ -133,4 +133,4 @@ Use the scan to locate passages to inspect. Formal tone suits formal venues, and
 | `preferences.md` | Always, before step 1, through `slopscan.py prefs`: the user's standing punctuation and wording rules |
 | `scripts/slopscan.py` | `scan`, `diff`, `outline` (openings and endings), `overlap` (shared wording with sources), `profile` (draft vs writing sample), preference and limit checks; reads .txt, .md, .docx; Python 3 standard library only |
 | `prompts/meaning_check.txt` | Step 7: the meaning-check subagent's prompt, sent as written |
-| `scripts/cross_review.sh` | Optional review by a different model family at the user's request (Codex or Gemini CLI) |
+| `scripts/cross_review.sh` | Optional review by a different model family at the user's request (Codex, Gemini, or Claude CLI) |

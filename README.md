@@ -22,7 +22,7 @@ git clone https://github.com/G0Osey99/slop-no-more.git
 cd slop-no-more
 ./install.sh --dry-run    # show the target paths
 ./install.sh              # ~/.agents/skills plus any detected host
-./install.sh --agent codex,cursor,gemini-cli
+./install.sh --agent codex,cursor,gemini-cli,dsh
 ```
 
 Or let the skills CLI place it:
@@ -31,7 +31,7 @@ Or let the skills CLI place it:
 npx skills add G0Osey99/slop-no-more --skill slop-no-more -a codex -a cursor -a gemini-cli
 ```
 
-Manual: copy `skills/slop-no-more` into the host's skill directory. `~/.agents/skills/` is read by Codex, Cursor, Gemini CLI, OpenCode, Amp, Cline, Roo, Zed, and others. Claude Code reads `~/.claude/skills/`. The full host matrix, invocation rules, and the few things that do not port are in [COMPATIBILITY.md](COMPATIBILITY.md).
+Manual: copy `skills/slop-no-more` into the host's skill directory. `~/.agents/skills/` is read by Codex, Cursor, Gemini CLI, OpenCode, Amp, Cline, Roo, Zed, and others. Claude Code reads `~/.claude/skills/`. DeepSeek Harness reads `~/.dsh/skills/`. The full host matrix, invocation rules, and the few things that do not port are in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 The installer symlinks by default, so edits are live. Use `--copy` on Windows or for a frozen install.
 

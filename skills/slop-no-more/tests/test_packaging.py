@@ -83,6 +83,7 @@ class InstallerTests(unittest.TestCase):
     def run_install(self, *args, home):
         env = dict(os.environ, HOME=home)
         env.pop("SLOP_NO_MORE_PREFS", None)
+        env.pop("DSH_HOME", None)
         return subprocess.run(["bash", str(INSTALL), *args], capture_output=True,
                               text=True, env=env, cwd=str(REPO))
 
@@ -109,6 +110,14 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue((dest / "SKILL.md").is_file())
             self.assertFalse((dest / "tests" / "local").exists())
             self.assertFalse((dest / "__pycache__").exists())
+
+    def test_dsh_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self.run_install("--agent", "dsh", home=d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            dest = Path(d, ".dsh", "skills", "slop-no-more")
+            self.assertTrue(dest.is_symlink())
+            self.assertEqual(os.path.realpath(dest), os.path.realpath(SKILL_DIR))
 
     def test_unknown_agent_fails(self):
         with tempfile.TemporaryDirectory() as d:

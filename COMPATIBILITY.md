@@ -50,6 +50,7 @@ the host-specific directory when that host is present.
 | Host | `--agent` | Global path | Project path |
 |---|---|---|---|
 | Claude Code | `claude-code` | `~/.claude/skills/` | `.claude/skills/` |
+| DeepSeek Harness | `dsh` | `~/.dsh/skills/` | `.dsh/skills/` |
 | Codex | `codex` | `~/.agents/skills/` (older builds: `~/.codex/skills/`) | `.agents/skills/` |
 | Cursor | `cursor` | `~/.cursor/skills/` | `.agents/skills/` |
 | Gemini CLI | `gemini-cli` | `~/.gemini/skills/` | `.agents/skills/` |
@@ -69,8 +70,10 @@ the host-specific directory when that host is present.
 This table is a snapshot of the [skills CLI agent list](https://github.com/vercel-labs/skills/blob/main/docs/agents.md),
 which tracks 80+ hosts. Paths move; re-check that file before trusting a row.
 
-DeepSeek Harness reads the Claude Code skill directories, so the existing `~/.claude/skills/slop-no-more`
-symlink already covers it.
+DeepSeek Harness does not read the Claude Code directories. Its local provider scans `~/.dsh/skills`
+(rank 400) and `~/.agents/skills` (rank 500), so the universal install already makes the skill visible.
+The native `~/.dsh/skills` link outranks it and is the one to prefer. Inside a DSH session, `DSH_HOME`
+moves the `~/.dsh` root.
 
 ## Invocation per host
 
@@ -80,6 +83,7 @@ symlink already covers it.
 | Codex | description match | `/skills` or `$slop-no-more` | no subagents; scripts run under its sandbox |
 | Cursor | description match | `/slop-no-more` | also reads `.claude/skills/` for compatibility |
 | Gemini CLI | description match | none | asks permission before activating; adds the skill folder to allowed paths |
+| DeepSeek Harness | description match | none | the `skill` tool loads the body; `~/.dsh/skills` wins over `~/.agents/skills` |
 | Copilot / OpenCode / others | description match | host-specific | same `SKILL.md` |
 
 ## What does not port
@@ -96,38 +100,32 @@ symlink already covers it.
 
 ## Distribution routes
 
-1. **This repo.** Clone it and run `./install.sh` to symlink the working tree into every detected
+1. **Local repo (what you have now).** `./install.sh` symlinks the working tree into every detected
    host. Edits are live everywhere.
-2. **skills CLI.** Any host the CLI knows, straight from this repo:
+2. **GitHub.** Push the repo, then any host the skills CLI knows:
 
    ```bash
-   npx skills add G0Osey99/slop-no-more --skill slop-no-more -a claude-code -a codex -a cursor -a gemini-cli
+   npx skills add <owner>/slop-no-more --skill slop-no-more -a claude-code -a codex -a cursor -a gemini-cli
+   npx skills add <owner>/slop-no-more --all      # every skill to every agent
    ```
 
    Project installs are recorded in `skills-lock.json` for CI restores.
-3. **Claude Code plugin.**
-
-   ```
-   /plugin marketplace add G0Osey99/slop-no-more
-   /plugin install slop-no-more@slop-no-more
-   ```
-
-4. **Claude.ai / desktop.** Download `slop-no-more.zip` from the latest release and upload it under
+3. **Claude.ai / desktop.** Upload `dist/slop-no-more.zip` (or the personal variant) under
    Settings → Capabilities → Skills. Only Claude reads that zip.
 
 ## Verification status
 
-Checked on 2026-12-09:
+Checked here on 2026-12-09:
 
 - `npx skills-ref validate slop-no-more` (the reference validator from agentskills.io) reports
   `Valid skill`.
-- `python3 -m unittest discover -s skills/slop-no-more/tests` passes, 78 tests.
-- `npx skills add G0Osey99/slop-no-more --skill slop-no-more -a codex` installs the skill into
-  `.agents/skills/`.
+- `python3 -m unittest discover -s slop-no-more/tests` passes, 78 tests.
 - `install.sh --dry-run`, `--list`, symlink, `--copy`, and `--force` runs pass in a temporary `HOME`.
 - `tests/test_packaging.py` validates the frontmatter limits, referenced files, portable preference
   paths, and the installer.
 - The scanner runs from outside the skill directory and resolves its own folder.
+- On this machine the installer linked the skill into `~/.agents/skills`, `~/.claude/skills`,
+  `~/.gemini/skills`, and `~/.copilot/skills`.
 
 Not checked here: a live cold-start trigger inside each third-party host. The format is the shared
 contract; the host-side behavior still needs a smoke test per host you actually use.

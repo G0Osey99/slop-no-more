@@ -46,6 +46,7 @@ EOF
 global_dir() {
   case "$1" in
     claude-code) echo "$HOME/.claude/skills" ;;
+    dsh|deepseek-harness) echo "${DSH_HOME:-$HOME/.dsh}/skills" ;;
     codex|cline|zed|warp|kilo|droid|promptscript) echo "$HOME/.agents/skills" ;;
     cursor) echo "$HOME/.cursor/skills" ;;
     gemini-cli) echo "$HOME/.gemini/skills" ;;
@@ -68,6 +69,7 @@ global_dir() {
 project_dir() {
   case "$1" in
     claude-code) echo "$PWD/.claude/skills" ;;
+    dsh|deepseek-harness) echo "$PWD/.dsh/skills" ;;
     cline|codex|cursor|gemini-cli|github-copilot|opencode|amp|universal|replit|kilo|droid|zed|warp|promptscript) echo "$PWD/.agents/skills" ;;
     windsurf) echo "$PWD/.windsurf/skills" ;;
     continue) echo "$PWD/.continue/skills" ;;
@@ -83,13 +85,14 @@ project_dir() {
 }
 
 known_agents() {
-  printf '%s\n' claude-code codex cursor gemini-cli github-copilot opencode \
+  printf '%s\n' claude-code dsh codex cursor gemini-cli github-copilot opencode \
     amp universal replit windsurf cline roo kiro-cli junie continue goose \
     qwen-code trae aider-desk kilo droid zed warp promptscript
 }
 
 detected_targets() {
   printf '%s\n' "$HOME/.agents/skills"
+  if [ -d "${DSH_HOME:-$HOME/.dsh}" ]; then global_dir dsh; fi
   if [ -d "$HOME/.claude" ]; then global_dir claude-code; fi
   if [ -d "$HOME/.cursor" ]; then global_dir cursor; fi
   if [ -d "$HOME/.gemini" ]; then global_dir gemini-cli; fi
