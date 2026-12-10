@@ -13,7 +13,8 @@ add notes below. They override the skill's own style advice (for example, a bann
 semicolon joins and no "widen the punctuation" move). An instruction in the current request overrides
 this file.
 
-In Claude Code you can keep a personal copy at `~/.claude/slop-no-more/preferences.md` instead; it is
+Keep a personal copy outside the skill folder (`$SLOP_NO_MORE_PREFS`, `~/.config/slop-no-more/preferences.md`,
+or Claude Code's `~/.claude/slop-no-more/preferences.md`) instead; it is
 read after this one and wins where the two differ.
 Use `--prefs FILE` to add a profile or a one-off override after those defaults. Pass the same
 files, in the same order, to `prefs` and to verification. Blank values inherit the preceding

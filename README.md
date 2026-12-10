@@ -1,10 +1,10 @@
 # Slop No More
 
-A Claude skill that rewrites or reviews human-facing writing (papers, statements, application essays, cover letters, emails, posts, docs, fiction) so it reads as written by a specific person for a specific reader, without changing what it says.
+A portable Agent Skill that rewrites or reviews human-facing writing (papers, statements, application essays, cover letters, emails, posts, docs, fiction) so it reads as written by a specific person for a specific reader, without changing what it says.
+
+It follows the [Agent Skills specification](https://agentskills.io/specification), so the same folder runs in Claude Code, OpenAI Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode, DeepSeek Harness, and other hosts that read `SKILL.md`.
 
 ## Install
-
-**Claude Desktop / Claude.ai:** download `slop-no-more.zip` from the [latest release](../../releases/latest) and upload it under Settings → Capabilities → Skills.
 
 **Claude Code (plugin):**
 
@@ -13,7 +13,27 @@ A Claude skill that rewrites or reviews human-facing writing (papers, statements
 /plugin install slop-no-more@slop-no-more
 ```
 
-**Claude Code (manual):** copy `skills/slop-no-more` into `~/.claude/skills/`.
+**Claude Desktop / Claude.ai:** download `slop-no-more.zip` from the [latest release](../../releases/latest) and upload it under Settings → Capabilities → Skills.
+
+**Any Agent Skills host:**
+
+```bash
+git clone https://github.com/G0Osey99/slop-no-more.git
+cd slop-no-more
+./install.sh --dry-run    # show the target paths
+./install.sh              # ~/.agents/skills plus any detected host
+./install.sh --agent codex,cursor,gemini-cli
+```
+
+Or let the skills CLI place it:
+
+```bash
+npx skills add G0Osey99/slop-no-more --skill slop-no-more -a codex -a cursor -a gemini-cli
+```
+
+Manual: copy `skills/slop-no-more` into the host's skill directory. `~/.agents/skills/` is read by Codex, Cursor, Gemini CLI, OpenCode, Amp, Cline, Roo, Zed, and others. Claude Code reads `~/.claude/skills/`. The full host matrix, invocation rules, and the few things that do not port are in [COMPATIBILITY.md](COMPATIBILITY.md).
+
+The installer symlinks by default, so edits are live. Use `--copy` on Windows or for a frozen install.
 
 ## Use
 
@@ -23,7 +43,7 @@ A Claude skill that rewrites or reviews human-facing writing (papers, statements
 /slop-no-more polish  <text>        # light touch
 ```
 
-It also triggers on plain requests: "humanize this", "this got flagged by ZeroGPT", "does this sound like AI?".
+The slash form works in Claude Code and Cursor. Codex uses `$slop-no-more` or `/skills`. Gemini CLI and the other hosts trigger from the description. The skill also triggers on plain requests: "humanize this", "this got flagged by ZeroGPT", "does this sound like AI?".
 
 The bundled scanner runs on its own (Python 3, standard library only):
 
@@ -42,7 +62,7 @@ The [scoped editing procedure](skills/slop-no-more/references/scoped-edits.md) k
 
 ## Preferences
 
-`skills/slop-no-more/preferences.md` holds standing rules the skill follows on every piece: banned punctuation (`semicolon`, `dash`, `colon`, `parenthesis`, `exclamation`), an optional sentence-length cap, a contractions setting, and free-text notes on wording. It ships blank. Fill it in before zipping for Claude Desktop, or in Claude Code put your copy at `~/.claude/slop-no-more/preferences.md`. Preferences override the skill's style advice. Run `prefs` to inspect the effective settings. Use the same repeatable `--prefs FILE` options when checking the edit. `--strict` makes failed machine-checkable preferences or limits return a nonzero status.
+`skills/slop-no-more/preferences.md` holds standing rules the skill follows on every piece: banned punctuation (`semicolon`, `dash`, `colon`, `parenthesis`, `exclamation`), an optional sentence-length cap, a contractions setting, and free-text notes on wording. It ships blank. Fill it in before zipping for Claude Desktop, or keep a personal copy at `$SLOP_NO_MORE_PREFS`, `~/.config/slop-no-more/preferences.md`, or `~/.claude/slop-no-more/preferences.md`. Preferences override the skill's style advice. Run `prefs` to inspect the effective settings. Use the same repeatable `--prefs FILE` options when checking the edit. `--strict` makes failed machine-checkable preferences or limits return a nonzero status.
 
 Paths under `benchmark/` cited in `references/evidence.md` refer to the private development repo and are not included here.
 

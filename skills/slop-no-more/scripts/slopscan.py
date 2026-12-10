@@ -13,8 +13,9 @@ Usage:
       --words 375 | --words 300-375   --pages 2-3   --sentences =3
       Bare numbers are maxima. Use =N for an exact count.
       --strict exits 1 on preference violations, failed limits, or absent protected terms.
-  and apply preferences.md (this skill's folder, then ~/.claude/slop-no-more/preferences.md):
-      SLOP_NO_MORE_BUNDLED_PREFS=1 skips the Claude Code override
+  and apply preferences.md (this skill's folder, then $SLOP_NO_MORE_PREFS,
+  ~/.config/slop-no-more/preferences.md, or ~/.claude/slop-no-more/preferences.md):
+      SLOP_NO_MORE_BUNDLED_PREFS=1 skips every personal preference file
       --prefs FILE adds an override file (repeatable); --no-prefs ignores the defaults
   slopscan.py outline FILE          # first and last sentence of every paragraph (outline test, endings)
   slopscan.py overlap PAPER SOURCE [SOURCE ...] [--min 8]   # unquoted draft wording shared with readings
@@ -763,7 +764,10 @@ def scan(text, genre="auto", top=8, bands=None, prefs=None, limits=None):
 # ---------------------------------------------------------------- preferences and hard limits
 
 PREF_PATHS = [os.path.join(HERE, "..", "preferences.md"),
-              os.path.join(os.path.expanduser("~"), ".claude", "slop-no-more", "preferences.md")]
+              os.path.join(os.path.expanduser("~"), ".claude", "slop-no-more", "preferences.md"),
+              os.path.join(os.path.expanduser("~"), ".config", "slop-no-more", "preferences.md")]
+if os.environ.get("SLOP_NO_MORE_PREFS"):
+    PREF_PATHS.append(os.path.expanduser(os.environ["SLOP_NO_MORE_PREFS"]))
 BANNABLE = ("semicolon", "dash", "colon", "parenthesis", "exclamation")
 BAN_ALIASES = dict(zip(
     ("semicolons", "dashes", "colons", "parentheses", "exclamations"), BANNABLE
