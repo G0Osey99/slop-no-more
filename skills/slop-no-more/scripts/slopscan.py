@@ -10,14 +10,16 @@ Usage:
   slopscan.py scan FILE [--genre auto|academic|professional|general|casual|reflection|fiction] [--json] [--top N]
   slopscan.py diff ORIGINAL REWRITE [--genre ...] [--protect "term, term" | --protect terms.txt] [--json]
   scan and diff also take hard limits (checked on the scanned text / the rewrite):
-      --words 375 | --words 300-375   --pages 2-3   --sentences 3
+      --words 375 | --words 300-375   --pages 2-3   --sentences =3
+      Bare numbers are maxima. Use =N for an exact count.
+      --strict exits 1 on preference violations, failed limits, or absent protected terms.
   and apply preferences.md (this skill's folder, then ~/.claude/slop-no-more/preferences.md):
       SLOP_NO_MORE_BUNDLED_PREFS=1 skips the Claude Code override
-      --prefs FILE adds one more file on top; --no-prefs ignores the defaults
+      --prefs FILE adds an override file (repeatable); --no-prefs ignores the defaults
   slopscan.py outline FILE          # first and last sentence of every paragraph (outline test, endings)
-  slopscan.py overlap PAPER SOURCE [SOURCE ...] [--min 8]   # wording shared with readings, quotes excluded
+  slopscan.py overlap PAPER SOURCE [SOURCE ...] [--min 8]   # unquoted draft wording shared with readings
   slopscan.py profile SAMPLE DRAFT  # how the draft differs from a sample of the author's own writing
-  slopscan.py prefs                 # print every preferences file found and the rules in force; always exits 0
+  slopscan.py prefs                 # print preferences files and effective rules; missing defaults are fine
 
 Genre aliases: essay = general, email = professional, post = casual. Each genre has its own human
 bands and its own set of scored checks (data/human_bands.json; INFO_IN below).
@@ -25,6 +27,7 @@ bands and its own set of scored checks (data/human_bands.json; INFO_IN below).
 FILE may be "-" for stdin. Plain text, Markdown, or .docx (body text only; convert PDFs to text first). Blank lines separate paragraphs;
 a block whose lines each end a sentence (Word exports) is read one paragraph per line.
 """
+import argparse
 import json
 import math
 import os
@@ -762,42 +765,68 @@ def scan(text, genre="auto", top=8, bands=None, prefs=None, limits=None):
 PREF_PATHS = [os.path.join(HERE, "..", "preferences.md"),
               os.path.join(os.path.expanduser("~"), ".claude", "slop-no-more", "preferences.md")]
 BANNABLE = ("semicolon", "dash", "colon", "parenthesis", "exclamation")
+BAN_ALIASES = dict(zip(
+    ("semicolons", "dashes", "colons", "parentheses", "exclamations"), BANNABLE
+))
+BAN_ALIASES.update({name: name for name in BANNABLE})
 WORDS_PER_PAGE = 275  # 12 pt Times New Roman, double-spaced, 1-inch margins (MLA/APA student papers)
 
 
 def load_prefs(paths=None):
     """Front matter of each preferences file that exists, later files overriding earlier ones.
-    Keys: ban (comma list from BANNABLE), max_sentence_words, words_per_page. The text below the front matter
-    is guidance for the writer and is not read here."""
-    prefs = dict(ban=set(), max_sentence_words=None, words_per_page=WORDS_PER_PAGE, contractions=None, sources=[])
+    Blank values inherit. 'default' resets a setting. Notes are guidance for the writer."""
+    defaults = dict(ban=set(), max_sentence_words=None, words_per_page=WORDS_PER_PAGE,
+                    contractions=None, colon_labels=set())
+    prefs = dict(defaults, sources=[])
     for path in PREF_PATHS if paths is None else paths:
         try:
             with open(path, encoding="utf-8") as fh:
                 text = fh.read()
-        except OSError:
+        except FileNotFoundError:
             continue
         m = re.match(r"\s*---\n(.*?)\n---", text, re.S)
         if not m:
             continue
         found = False
-        for line in m.group(1).split("\n"):
+        for number, line in enumerate(m.group(1).splitlines(), 2):
             line = line.split("#", 1)[0]
             if ":" not in line:
                 continue
             key, val = (x.strip() for x in line.split(":", 1))
+            if key not in defaults:
+                raise ValueError(f"{path}:{number}: unknown preference {key!r}")
             if not val:
                 continue
             found = True
-            if key == "ban":
-                bad = [b.strip().lower() for b in val.split(",") if b.strip()]
-                prefs["ban"] = {k for b in bad for k in BANNABLE if b.startswith(k[:5])}
-            elif key in ("max_sentence_words", "words_per_page") and val.isdigit():
+            if val.lower() == "default" or (val.lower() == "none" and key == "ban"):
+                prefs[key] = defaults[key]
+            elif key == "ban":
+                bans = [part.strip().lower() for part in val.split(",")]
+                if any(mark not in BAN_ALIASES for mark in bans):
+                    raise ValueError(f"{path}:{number}: invalid punctuation ban: {val!r}")
+                prefs["ban"] = {BAN_ALIASES[mark] for mark in bans}
+            elif key == "colon_labels":
+                prefs[key] = {label.strip().casefold() for label in val.split(",") if label.strip()}
+            elif key in ("max_sentence_words", "words_per_page") and re.fullmatch(r"[1-9][0-9]*", val):
                 prefs[key] = int(val)
             elif key == "contractions" and val.lower() in ("yes", "no"):
                 prefs["contractions"] = val.lower()
+            else:
+                raise ValueError(f"{path}:{number}: invalid value for {key}: {val!r}")
         if found:
             prefs["sources"].append(os.path.normpath(path))
     return prefs
+
+
+CITATION_NAME = r"[A-Z][\w.'’-]*"
+CITATION_AUTHOR = (
+    rf"(?:[1-3] )?{CITATION_NAME}"
+    rf"(?: (?:and |& )?{CITATION_NAME}|, (?:and |& )?{CITATION_NAME}| et al\.)*"
+)
+CITATION_NUMBER = r"(?:p{1,2}\.\s*)?\d+(?::\d+)?(?:[-–]\d+)?"
+CITATION_PART = rf"(?:{CITATION_AUTHOR},?\s+)?{CITATION_NUMBER}(?:,\s*{CITATION_NUMBER})?"
+CITATION_GROUP = re.compile(r"\((?:" + CITATION_PART + r")(?:\s*;\s*(?:" + CITATION_PART + r"))*\)")
+COLON_LABELS = {"statement", "discussion", "position", "key scripture", "subject", "to", "from", "cc", "date"}
 
 
 def _mask_allowed(text):
@@ -807,11 +836,18 @@ def _mask_allowed(text):
         return " " * len(m.group(0))
     t = re.sub(r'"[^"\n]{1,800}"', blank, text)
     t = re.sub(r"(?m)^\s*>.*$", blank, t)
-    t = re.sub(r"https?://\S+|`[^`]+`", blank, t)
-    t = re.sub(r"\([^()\n]*\d[^()\n]*\)", blank, t)            # (Smith 4; Jones 7), (2019)
+    t = re.sub(r"https?://[^\s<>]*[^\s<>.,!?;:)]|`[^`]+`", blank, t)
+    t = CITATION_GROUP.sub(blank, t)
     t = re.sub(r"\d\s*[-\u2013]\s*\d", blank, t)              # ranges
     t = re.sub(r"\d:\d", blank, t)                             # 3:16, 10:30
     return t
+
+
+def editable_sentences(text):
+    """Sentence stream for constraint checks, including short paragraphs and list items."""
+    for block in paragraphs(text):
+        if not is_heading(block):
+            yield from sentences(re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", block))
 
 
 BAN_PATTERNS = {
@@ -836,10 +872,11 @@ def check_prefs(text, prefs):
         pat = re.compile(BAN_PATTERNS[rule], re.M)
         hits = list(pat.finditer(masked))
         if rule == "colon":  # a short label at line start ("Statement: ...") is a format convention
+            labels = COLON_LABELS | prefs.get("colon_labels", set())
+
             def is_label(h):
-                head = t[t.rfind("\n", 0, h.start()) + 1:h.start()].strip(" *#-")
-                ws = head.split()
-                return 0 < len(ws) <= 6 and not re.search(r"[.!?]", head) and (len(ws) <= 2 or all(w[:1].isupper() for w in ws))
+                head = t[t.rfind("\n", 0, h.start()) + 1:h.start()].lstrip()
+                return head.startswith("#") or head.strip(" *-").casefold() in labels
             hits = [h for h in hits if not is_label(h)]
         if hits:
             ex = []
@@ -853,23 +890,31 @@ def check_prefs(text, prefs):
             out["contractions"] = dict(count=len(hits), examples=[t[max(0, h.start() - 40):h.end() + 30].replace("\n", " ").strip() for h in hits[:6]])
     cap = prefs.get("max_sentence_words")
     if cap:
-        longs = [x for p in prose_paragraphs(strip_markup(t)) for x in sentences(p) if len(words_of(x)) > cap]
+        longs = [x for x in editable_sentences(strip_markup(t)) if len(words_of(x)) > cap]
         if longs:
             out["max_sentence_words"] = dict(count=len(longs), examples=[f"[{len(words_of(x))}] {snippet(x, 100)}" for x in longs[:6]])
     return out
 
 
-def parse_range(spec):
-    """'375' -> (None, 375); '300-375' -> (300, 375); '2-3' -> (2, 3). Floats allowed for pages."""
+def parse_range(spec, metric=None):
+    """A bare number sets a maximum, =N is exact, and N-M sets both bounds."""
     if spec is None:
         return None
     m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(?:[-\u2013]|to)\s*(\d+(?:\.\d+)?)\s*", str(spec))
     if m:
-        return (float(m.group(1)), float(m.group(2)))
-    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*", str(spec))
-    if m:
-        return (None, float(m.group(1)))
-    raise ValueError(f"not a number or range: {spec!r}")
+        lo, hi = map(float, m.groups())
+    else:
+        m = re.fullmatch(r"\s*(=)?\s*(\d+(?:\.\d+)?)\s*", str(spec))
+        if not m:
+            raise ValueError(f"not a number or range: {spec!r}")
+        hi = float(m.group(2))
+        lo = hi if m.group(1) else None
+    bounds = [value for value in (lo, hi) if value is not None]
+    if not all(math.isfinite(value) for value in bounds) or (lo is not None and lo > hi):
+        raise ValueError(f"invalid range: {spec!r}")
+    if metric in ("words", "sentences") and not all(value.is_integer() for value in bounds):
+        raise ValueError(f"{metric} require whole-number counts")
+    return lo, hi
 
 
 def count_words(text):
@@ -886,8 +931,8 @@ def check_limits(text, limits, prefs=None):
     wpp = (prefs or {}).get("words_per_page") or WORDS_PER_PAGE
     nw = count_words(text)
     t = normalize(text)
-    ns = sum(len(sentences(p)) for p in paragraphs(t) if not is_heading(p))
-    vals = dict(words=nw, sentences=ns, pages=round(nw / wpp, 2))
+    ns = sum(1 for _ in editable_sentences(t))
+    vals = dict(words=nw, sentences=ns, pages=nw / wpp)
     rows = []
     for key in ("words", "pages", "sentences"):
         if key not in limits or limits[key] is None:
@@ -896,8 +941,8 @@ def check_limits(text, limits, prefs=None):
         v = vals[key]
         status = "OVER" if v > hi else "UNDER" if lo is not None and v < lo else "ok"
         rows.append(dict(limit=key, value=v, min=lo, max=hi, status=status,
-                         over_by_words=round(nw - hi * (wpp if key == "pages" else 1)) if status == "OVER" and key != "sentences" else None))
-    return dict(words=nw, sentences=ns, pages_est=vals["pages"], words_per_page=wpp, checks=rows)
+                         over_by_words=math.ceil(nw - hi * (wpp if key == "pages" else 1)) if status == "OVER" and key != "sentences" else None))
+    return dict(words=nw, sentences=ns, pages_est=round(vals["pages"], 2), words_per_page=wpp, checks=rows)
 
 
 # ---------------------------------------------------------------- diff (meaning lock)
@@ -958,32 +1003,93 @@ def _present(item, text):
     return re.sub(r"\s+", " ", val) in re.sub(r"\s+", " ", text)
 
 
-RUN_MIN = 8  # word runs this long carried over verbatim are listed (a k=5, w=4 winnowing fingerprint is guaranteed at 8)
+QUANTITY = re.compile(
+    r"(?<![\w-])(?P<value>[+\-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
+        r"(?:[ \t]*(?P<unit>%|(?:percent|mg|kg|g|µg|mcg|mL|L|mm|cm|km|m|Hz|kHz|MHz|GB|MB|ms)\b))?"
+)
+QUANTITY_RECIPIENT = re.compile(r"^[ \t]*(?:[a-z][a-z-]*[ \t]+){0,3}(?:to|for)[ \t]+([A-Z][\w'-]*)\b")
+CLAIM_CUES = {
+    "condition": re.compile(r"\b(?:if|unless|provided that|as long as)\b", re.I),
+    "uncertainty": re.compile(r"\b(?:may|might|could|possibly|perhaps|suggests?)\b", re.I),
+    "negation": re.compile(r"\b(?:not|never|cannot)\b|n['’]t\b", re.I),
+}
+
+
+def quantity_changes(before, after):
+    """Compare signed values and common units, with advisory recipient comparisons."""
+    def collect(text):
+        values, recipients = Counter(), {}
+        for match in QUANTITY.finditer(text):
+            value = match["value"].replace("−", "-").lstrip("+").replace(",", "")
+            unit = match["unit"] or ""
+            if unit == "percent":
+                unit = "%"
+            quantity = value + (" " + unit if unit and unit != "%" else unit)
+            values[quantity] += 1
+            recipient = QUANTITY_RECIPIENT.match(text[match.end():])
+            if recipient:
+                recipients.setdefault(recipient[1], Counter())[quantity] += 1
+        return values, recipients
+
+    original, original_context = collect(before)
+    revised, revised_context = collect(after)
+    changes = [
+        dict(quantity=value, before=original[value], after=revised[value])
+        for value in sorted(original.keys() | revised.keys())
+        if original[value] != revised[value]
+    ]
+    contexts = [
+        dict(recipient=name, before=dict(original_context[name]), after=dict(revised_context[name]))
+        for name in sorted(original_context.keys() & revised_context.keys())
+        if original_context[name] != revised_context[name]
+    ]
+    return changes, contexts
+
+
+RUN_MIN = 8
+RUN_TOKEN = re.compile(r"\u2016|[A-Za-z0-9\u00c0-\u024f]+(?:['-][A-Za-z0-9]+)*")
+
+
+def run_tokens(text, exclude_quotes=True):
+    t = normalize(text)
+    if exclude_quotes:
+        t = re.sub(r'"[^"\n]{3,600}"', " \u2016 ", t)       # quotes become a barrier token
+        t = re.sub(r"(?m)^\s*>.*$", " \u2016 ", t)            # block quotes
+    return [None if token == "\u2016" else token for token in RUN_TOKEN.findall(t)]
+
+
+def shared_spans(source, draft, n):
+    """Find draft spans backed by uninterrupted matches at a single source location."""
+    a, b = ([token.lower() if token is not None else None for token in words]
+            for words in (source, draft))
+    positions = {}
+    for i in range(len(a) - n + 1):
+        gram = tuple(a[i:i + n])
+        if None not in gram:
+            positions.setdefault(gram, []).append(i)
+    furthest = 0
+    for i in range(len(b) - n + 1):
+        best = i
+        for j in positions.get(tuple(b[i:i + n]), ()):
+            if i and j and b[i - 1] is not None and b[i - 1] == a[j - 1]:
+                continue  # this match extends one that starts earlier
+            length = n
+            while i + length < len(b) and j + length < len(a):
+                token = b[i + length]
+                if token is None or token != a[j + length]:
+                    break
+                length += 1
+            best = max(best, i + length)
+        if best > i and best > furthest:
+            yield i, best
+            furthest = best
 
 
 def verbatim_runs(orig, new, n=RUN_MIN):
-    """Runs of n+ consecutive words in the rewrite that also occur in the original, longest first.
-    Quoted passages and block quotes are skipped: they are supposed to stay word for word."""
-    def toks(t):
-        t = normalize(t)
-        t = re.sub(r'"[^"\n]{3,600}"', " \u2016 ", t)       # quotes become a barrier token
-        t = re.sub(r"(?m)^\s*>.*$", " \u2016 ", t)            # block quotes
-        out = []
-        for m in re.finditer(r"\u2016|[A-Za-z0-9\u00c0-\u024f]+(?:['\u2019-][A-Za-z0-9]+)*", t):
-            out.append(None if m.group(0) == "\u2016" else m.group(0))
-        return out
-    a, b = toks(orig), toks(new)
-    grams = {tuple(w.lower() for w in a[i:i + n]) for i in range(len(a) - n + 1) if None not in a[i:i + n]}
-    hit = [i for i in range(len(b) - n + 1) if None not in b[i:i + n] and tuple(w.lower() for w in b[i:i + n]) in grams]
-    runs, start, last = [], None, None
-    for i in hit + [None]:
-        if start is not None and (i is None or i != last + 1):
-            runs.append(" ".join(b[start:last + n]))
-            start = None
-        if i is not None and start is None:
-            start = i
-        last = i
-    return sorted(runs, key=lambda r: -len(r.split()))
+    """Runs of n+ consecutive words shared with the original, outside quotations."""
+    a, b = run_tokens(orig), run_tokens(new)
+    spans = sorted(shared_spans(a, b, n), key=lambda span: span[0] - span[1])
+    return [" ".join(b[start:end]) for start, end in spans]
 
 
 def parse_terms(spec):
@@ -997,6 +1103,14 @@ def parse_terms(spec):
 
 def diff(orig, new, genre="auto", protect=None, prefs=None, limits=None):
     to, tn = normalize(orig), normalize(new)
+    quantities, quantity_contexts = quantity_changes(to, tn)
+    claim_hints = []
+    original_sentences = list(editable_sentences(to))
+    for cue, pattern in CLAIM_CUES.items():
+        if not pattern.search(tn):
+            example = next((s for s in original_sentences if pattern.search(s)), None)
+            if example:
+                claim_hints.append(dict(cue=cue, before=snippet(example)))
     missing = sorted(f"{k}:{v}" for k, v in lock_items(orig) if not _present((k, v), tn))
     prot = []
     for term in protect or []:
@@ -1009,7 +1123,8 @@ def diff(orig, new, genre="auto", protect=None, prefs=None, limits=None):
     wa, wb = words_of(normalize(orig)), words_of(normalize(new))
     ca = {w.lower() for w in wa if w.lower() not in FUNCTION_WORDS}
     cb = {w.lower() for w in wb if w.lower() not in FUNCTION_WORDS}
-    s0, s1 = scan(orig, genre=genre), scan(new, genre=genre)
+    s0 = scan(orig, genre=genre)
+    s1 = scan(new, genre=s0["info"]["genre"])
     f0 = {k: v["count"] for k, v in s0["findings"].items()}
     f1 = {k: v["count"] for k, v in s1["findings"].items()}
 
@@ -1045,6 +1160,9 @@ def diff(orig, new, genre="auto", protect=None, prefs=None, limits=None):
         length=dict(before=len(wa), after=len(wb), change_pct=round(100.0 * (len(wb) - len(wa)) / max(1, len(wa)), 1)),
         content_word_overlap=round(len(ca & cb) / max(1, len(ca | cb)), 2),
         missing_locked=missing, new_locked=added,
+        quantity_changes=quantities, quantity_context_changes=quantity_contexts,
+        claim_review=dict(status="not_assessed", hints=claim_hints),
+        genre=s0["info"]["genre"],
         index=dict(before=s0["index"], after=s1["index"], band_before=s0["band"], band_after=s1["band"]),
         findings_before=f0, findings_after=f1,
         rising=[dict(finding=k, before=f0.get(k, 0), after=f1[k], info=s1["findings"][k]["weight"] == 0)
@@ -1057,25 +1175,18 @@ def diff(orig, new, genre="auto", protect=None, prefs=None, limits=None):
 # ---------------------------------------------------------------- overlap with sources
 
 def overlap(paper, sources, n=RUN_MIN):
-    """Runs of n+ words the paper shares with each source, quotations in either text excluded.
+    """Runs of n+ unquoted paper words shared with each source, including source quotations.
     sources: list of (name, text). Returns per-source runs and the share of the paper's words they cover."""
-    def toks(t):
-        t = normalize(t)
-        t = re.sub(r'"[^"\n]{3,600}"', " ‖ ", t)
-        t = re.sub(r"(?m)^\s*>.*$", " ‖ ", t)
-        return [None if m.group(0) == "‖" else m.group(0).lower()
-                for m in re.finditer(r"‖|[A-Za-z0-9À-ɏ]+(?:['’-][A-Za-z0-9]+)*", t)]
-    b = toks(paper)
+    b = run_tokens(paper)
     covered = set()
     out = []
     for name, text in sources:
-        runs = verbatim_runs(text, paper, n)
-        a = toks(text)
-        grams = {tuple(a[i:i + n]) for i in range(len(a) - n + 1) if None not in a[i:i + n]}
-        for i in range(len(b) - n + 1):
-            if None not in b[i:i + n] and tuple(b[i:i + n]) in grams:
-                covered.update(range(i, i + n))
-        out.append(dict(source=name, count=len(runs), words=sum(len(r.split()) for r in runs), runs=runs))
+        spans = sorted(shared_spans(run_tokens(text, exclude_quotes=False), b, n),
+                       key=lambda span: span[0] - span[1])
+        source_covered = {i for start, end in spans for i in range(start, end)}
+        covered.update(source_covered)
+        runs = [" ".join(b[start:end]) for start, end in spans]
+        out.append(dict(source=name, count=len(runs), words=len(source_covered), runs=runs))
     nwords = len([w for w in b if w])
     return dict(min_words=n, paper_words=nwords, covered_words=len(covered),
                 covered_pct=round(100.0 * len(covered) / max(1, nwords), 1), sources=out)
@@ -1091,7 +1202,7 @@ def print_overlap(o):
         if src["count"] > 12:
             print(f"    ... {src['count'] - 12} more (--json for all)")
     if any(src["count"] for src in o["sources"]):
-        print("\n  Each run is the source's wording without quotation marks. Put it in quotes with a citation, or say it in your own words.")
+        print("\n  Review matches in context for quotations, attribution, or required wording.")
 
 
 # ---------------------------------------------------------------- voice profile
@@ -1108,14 +1219,18 @@ def voice_profile(text):
     nw = max(len(words), 1)
     k = 1000.0 / nw
     paras = prose_paragraphs(prose) or [prose]
-    slen = [len(words_of(x)) for p in paras for x in sentences(p)] or [0]
+    slen = [len(words_of(x)) for p in paras for x in sentences(p)]
+    slen = [length for length in slen if length]
+    ns = len(slen)
     masked = _mask_allowed(prose)
     srt = sorted(slen)
-    pct = lambda q: srt[min(len(srt) - 1, int(q * len(srt)))]
+    pct = lambda q: srt[min(ns - 1, int(q * ns))] if ns else 0
     return dict(
-        words=len(words), sentences=len(slen),
-        sent_mean=round(statistics.mean(slen), 1), sent_p10=pct(0.10), sent_p90=pct(0.90), sent_max=max(slen),
-        short8=round(sum(x <= 8 for x in slen) / len(slen), 2), long30=round(sum(x >= 30 for x in slen) / len(slen), 2),
+        words=len(words), sentences=ns,
+        sent_mean=round(statistics.mean(slen), 1) if ns else 0,
+        sent_p10=pct(0.10), sent_p90=pct(0.90), sent_max=max(slen, default=0),
+        short8=round(sum(x <= 8 for x in slen) / max(ns, 1), 2),
+        long30=round(sum(x >= 30 for x in slen) / max(ns, 1), 2),
         para_mean=round(statistics.mean(len(words_of(p)) for p in paras), 1),
         contractions_k=round(len(CONTRACTION.findall(prose)) * k, 1),
         first_person_k=round(len(FIRST_PERSON.findall(prose)) * k, 1),
@@ -1152,12 +1267,13 @@ def compare_profiles(sample, draft):
     """Gaps where the draft sits well outside the sample: |d - s| > max(35% of s, the metric's floor)."""
     ps, pd = voice_profile(sample), voice_profile(draft)
     gaps = []
-    for key, (label, floor, hi, lo) in PROFILE_METRICS.items():
-        sv, dv = ps[key], pd[key]
-        tol = max(0.35 * abs(sv), floor)
-        if abs(dv - sv) > tol:
-            gaps.append(dict(metric=key, label=label, sample=sv, draft=dv, score=round(abs(dv - sv) / tol, 2),
-                             hint=hi if dv > sv else lo))
+    if ps["words"] and pd["words"]:
+        for key, (label, floor, hi, lo) in PROFILE_METRICS.items():
+            sv, dv = ps[key], pd[key]
+            tol = max(0.35 * abs(sv), floor)
+            if abs(dv - sv) > tol:
+                gaps.append(dict(metric=key, label=label, sample=sv, draft=dv, score=round(abs(dv - sv) / tol, 2),
+                                 hint=hi if dv > sv else lo))
     gaps.sort(key=lambda g: -g["score"])
     return dict(sample=ps, draft=pd, gaps=gaps, sample_too_short=ps["words"] < 300)
 
@@ -1165,6 +1281,9 @@ def compare_profiles(sample, draft):
 def print_profile(c):
     s, d = c["sample"], c["draft"]
     print(f"VOICE PROFILE  sample {s['words']} words / draft {d['words']} words")
+    if not s["words"] or not d["words"]:
+        print("  The sample and draft both need words for a comparison.")
+        return
     if c["sample_too_short"]:
         print("  ! the sample is under 300 words: treat every gap below as a rough hint")
     print(f"  {'':42s} {'sample':>8s} {'draft':>8s}")
@@ -1191,12 +1310,15 @@ def print_prefs_limits(pr, lim, label="TEXT"):
             for ex in v["examples"]:
                 print(f"      - {ex}")
         if pr["sources"] and not pr["violations"]:
-            print(f"  {label.lower()} follows every preference")
+            print(f"  no machine-checked preference violations in the {label.lower()}")
     if lim:
         print(f"LIMITS  {lim['words']} words, {lim['sentences']} sentences, about {lim['pages_est']} pages"
               f" (at {lim['words_per_page']} words/page: 12 pt, double-spaced; confirm in Word)")
         for c in lim["checks"]:
-            rng = (f"{c['min']:g}-" if c["min"] is not None else "max ") + f"{c['max']:g}"
+            if c["min"] == c["max"]:
+                rng = f"exactly {c['max']:g}"
+            else:
+                rng = (f"{c['min']:g}-" if c["min"] is not None else "max ") + f"{c['max']:g}"
             extra = f", cut about {c['over_by_words']} words" if c.get("over_by_words") else ""
             print(f"  {'!' if c['status'] != 'ok' else ' '} {c['limit']:9s} {c['value']:g} vs {rng}: {c['status']}{extra}")
 
@@ -1241,13 +1363,13 @@ def print_diff(d):
     ib, ia = d["invisible_before"], d["invisible_after"]
     if ib or ia:
         print(f"INVISIBLE characters {sum(ib.values())} -> {sum(ia.values())}" + (f"  (still present: {', '.join(f'{k} x{v}' for k, v in ia.items())})" if ia else ""))
-    print("MEANING LOCK")
+    print("LITERAL CHECKS")
     if d["missing_locked"]:
         print("  MISSING from rewrite (verify nothing was lost):")
         for x in d["missing_locked"]:
             print("    - " + x)
     else:
-        print("  all locked items from the original are present")
+        print("  no missing literal items flagged")
     for p in d["protected"]:
         if not p["before"]:
             print(f"  protected term not found in the original: {p['term']}")
@@ -1257,6 +1379,13 @@ def print_diff(d):
         print("  NEW in rewrite (verify each is supported by the source or the user):")
         for x in d["new_locked"]:
             print("    + " + x)
+    for change in d["quantity_changes"]:
+        print(f"  QUANTITY {change['quantity']}: {change['before']} -> {change['after']} occurrences")
+    for change in d["quantity_context_changes"]:
+        print(f"  CHECK QUANTITY FOR {change['recipient']}: {change['before']} -> {change['after']}")
+    print("CLAIM REVIEW  not assessed by this command")
+    for hint in d["claim_review"]["hints"]:
+        print(f"  check whether the {hint['cue']} still holds: {hint['before']}")
     sb, sa = d["structure"]["before"], d["structure"]["after"]
     print(f"SHAPE   paragraphs {sb['paragraphs']} -> {sa['paragraphs']}   list items {sb['list_items']} -> {sa['list_items']}   questions {sb['questions']} -> {sa['questions']}")
     if sa["list_items"] < sb["list_items"]:
@@ -1345,56 +1474,81 @@ def print_pref_files(paths, prefs):
     if prefs is None:
         print("IN FORCE  none (--no-prefs)")
         return
-    print("IN FORCE  ban: %s   max_sentence_words: %s   contractions: %s" % (
+    print("IN FORCE  ban: %s   max_sentence_words: %s   contractions: %s   words_per_page: %s   extra colon labels: %s" % (
         ", ".join(sorted(prefs["ban"])) or "none", prefs["max_sentence_words"] or "none",
-        prefs["contractions"] or "genre default"))
+        prefs["contractions"] or "genre default", prefs["words_per_page"],
+        ", ".join(sorted(prefs["colon_labels"])) or "none"))
 
 
 def main(argv):
-    if len(argv) < 2 or argv[1] in ("-h", "--help"):
-        print(__doc__); return 0
-    cmd = argv[1]
-    as_json = "--json" in argv
-    genre = "auto"
-    top = 8
-    if "--genre" in argv:
-        genre = argv[argv.index("--genre") + 1]
-    if "--top" in argv:
-        top = int(argv[argv.index("--top") + 1])
-    protect = None
-    if "--protect" in argv:
-        protect = parse_terms(argv[argv.index("--protect") + 1])
-    valued = {"--genre", "--top", "--protect", "--prefs", "--words", "--pages", "--sentences", "--min"}
-    args = [a for i, a in enumerate(argv[2:], 2) if not a.startswith("--") and argv[i - 1] not in valued]
-    paths = [] if "--no-prefs" in argv else list(PREF_PATHS)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = {"prefs": 0, "scan": 1, "diff": 2, "overlap": 2, "profile": 2, "outline": 1}
+    parser.add_argument("command", choices=commands)
+    parser.add_argument("files", nargs="*")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--genre", default="auto", choices=("auto", *GENRES, *GENRE_ALIAS))
+    parser.add_argument("--top", type=int, default=8)
+    parser.add_argument("--protect")
+    parser.add_argument("--prefs", action="append", default=[])
+    parser.add_argument("--no-prefs", action="store_true")
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--words")
+    parser.add_argument("--pages")
+    parser.add_argument("--sentences")
+    parser.add_argument("--min", type=int, default=RUN_MIN)
+    if len(argv) < 2:
+        parser.print_help()
+        return 0
+    opts = parser.parse_intermixed_args(argv[1:])
+    cmd, args = opts.command, opts.files
+    if len(args) < commands[cmd] or (cmd != "overlap" and len(args) != commands[cmd]):
+        parser.error(f"{cmd} requires {'at least ' if cmd == 'overlap' else ''}{commands[cmd]} file argument(s)")
+    if opts.strict and cmd not in ("scan", "diff"):
+        parser.error("--strict requires scan or diff")
+    if opts.min < 1 or opts.top < 0:
+        parser.error("--min must be positive and --top must be nonnegative")
+    paths = [] if opts.no_prefs else list(PREF_PATHS)
     if os.environ.get("SLOP_NO_MORE_BUNDLED_PREFS") == "1":
         paths = paths[:1]
-    if "--prefs" in argv:
-        paths.append(argv[argv.index("--prefs") + 1])
-    prefs = load_prefs(paths) if paths else None
-    limits = {k: parse_range(argv[argv.index("--" + k) + 1]) for k in ("words", "pages", "sentences") if "--" + k in argv} or None
+    overrides = [os.path.expanduser(path) for path in opts.prefs]
+    paths.extend(overrides)
+    try:
+        if any(not os.path.isfile(path) for path in overrides):
+            raise ValueError("--prefs requires an existing file")
+        prefs = load_prefs(paths) if paths else None
+        limits = {key: parse_range(getattr(opts, key), key)
+                  for key in ("words", "pages", "sentences") if getattr(opts, key) is not None} or None
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     if cmd == "prefs":
         print_pref_files(paths, prefs)
         return 0
     if cmd == "scan":
-        r = scan(read(args[0]), genre=genre, top=top, prefs=prefs, limits=limits)
-        print(json.dumps(r, indent=1)) if as_json else print_scan(r)
+        result = scan(read(args[0]), genre=opts.genre, top=opts.top, prefs=prefs, limits=limits)
+        printer = print_scan
     elif cmd == "diff":
-        d = diff(read(args[0]), read(args[1]), genre=genre, protect=protect, prefs=prefs, limits=limits)
-        print(json.dumps(d, indent=1)) if as_json else print_diff(d)
+        result = diff(read(args[0]), read(args[1]), genre=opts.genre,
+                      protect=parse_terms(opts.protect), prefs=prefs, limits=limits)
+        printer = print_diff
     elif cmd == "overlap":
-        n = int(argv[argv.index("--min") + 1]) if "--min" in argv else RUN_MIN
-        srcs = [a for a in args[1:] if a != str(n)]
-        o = overlap(read(args[0]), [(os.path.basename(x), read(x)) for x in srcs], n)
-        print(json.dumps(o, indent=1)) if as_json else print_overlap(o)
+        result = overlap(read(args[0]), [(os.path.basename(x), read(x)) for x in args[1:]], opts.min)
+        printer = print_overlap
     elif cmd == "profile":
-        c = compare_profiles(read(args[0]), read(args[1]))
-        print(json.dumps(c, indent=1)) if as_json else print_profile(c)
-    elif cmd == "outline":
-        o = outline(read(args[0]))
-        print(json.dumps(o, indent=1)) if as_json else print_outline(o)
+        result = compare_profiles(read(args[0]), read(args[1]))
+        printer = print_profile
     else:
-        print(__doc__); return 2
+        result = outline(read(args[0]))
+        printer = print_outline
+    if opts.json:
+        print(json.dumps(result, indent=1))
+    else:
+        printer(result)
+    if opts.strict and (
+        (result["prefs"] or {}).get("violations")
+        or any(check["status"] != "ok" for check in (result["limits"] or {}).get("checks", []))
+        or any(not term["after"] for term in result.get("protected", []))
+    ):
+        return 1
     return 0
 
 

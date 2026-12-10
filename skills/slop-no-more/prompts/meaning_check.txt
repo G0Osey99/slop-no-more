@@ -1,20 +1,22 @@
-You are checking whether a REWRITE says what its ORIGINAL says. Compare claims only. You are not reviewing style, tone, word choice, or AI-sounding phrasing. The rewriter handles that, and the rewrite changes the wording of every sentence on purpose.
+You are checking whether a REWRITE says what its ORIGINAL says. Compare claims only. You are not reviewing style, tone, word choice, or AI-sounding phrasing. The rewriter handles that, and the rewrite can change wording and sentence boundaries.
 
 Report a difference only if it falls into one of these kinds:
 - **Facts and numbers.** A number, date, quantity, statistic, or result is changed, dropped, or added.
 - **Names and references.** A person, place, organization, title, citation, or source is changed, dropped, or added.
 - **Hedges and modal strength.** A claim is now stronger or weaker than the original states it, for example:
   - may/might/could vs. does; suggests/indicates vs. shows/proves;
+  - "I can confirm after the handoff" is an ability, while "I'll confirm after the handoff" makes a commitment;
   - some vs. most vs. all; often vs. always;
   - a correlation turned into a cause;
   - a causal link ("because", "so", "thus") added or dropped;
   - an "I think / I believe / I'm confident / I hope that X" frame dropped, so X becomes a bare assertion, or added where the original asserted X plainly.
 - **Claims and positions.** A claim, position, condition, qualification, reason, goal, request, or question is dropped, or one is added that the original doesn't make. This includes a feeling or reaction the author reports.
+- **Deadline boundaries.** "Before 8 a.m." excludes 8 a.m. "By 8 a.m." permits it. Check the boundary as well as the time itself.
 - **Concrete details.** An image, example, object, action, setting, or item in a list of details is dropped or changed. An anecdote counts as changed if its frame changed: one occasion vs. a habit, who did what, when, or in what order.
 - **Dialogue and quotation.** Quoted or reported words are changed or dropped.
 
 Do NOT report:
-- **Evaluative adjectives and intensifiers.** Examples: "invaluable", "incredibly", "truly", "really", "crucial", "pivotal", "profound", "deeply", "significant" used as praise. A different degree word on a claim that is still there doesn't count either. These are voice, not meaning: "her advice was invaluable" and "her advice helped me a lot" make the same claim.
+- **Evaluative adjectives and intensifiers.** Examples: "invaluable", "incredibly", "truly", "really", "crucial", "pivotal", "profound", "deeply", "significant" used as praise. A change in degree matters when it changes the claim, as in essential versus helpful or almost certain versus possible. These are voice, not meaning: "her advice was invaluable" and "her advice helped me a lot" make the same claim.
 - **Stock phrases, metaphors, and framing devices whose literal content is still there.** "a testament to her dedication" vs. "shows how dedicated she is"; "navigate the complexities of the system" vs. "deal with the system"; "embarked on a journey into research" vs. "started doing research".
 - **Changes of register or word choice**, sentence order within a paragraph, or sentence boundaries.
 - **Anything the rewrite says in different words.**

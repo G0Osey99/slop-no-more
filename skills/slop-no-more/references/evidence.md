@@ -16,11 +16,15 @@ Load when the user asks why a rule exists or when a rule seems to conflict with 
 - **Phrases that fire more on human text than AI and were removed from the stock list:** "in order to", "not only… but also", "on the other hand", "the importance of", "we must", "let us".
 
 ## 1b. ZeroGPT experiments (2026-10-08, see `benchmark/zerogpt/RESULTS.md`)
+These results describe the service and inputs tested in October. The percentages are historical observations and are unsuitable as editing targets.
+
 - Human controls: 1961 theology essays scored 0% and 0%. The 1978 Chicago Statement (human, formal doctrine) scored 17%.
 - Skills that edit minimally (Humanizer, Sepia, no-ai-slop, SlopMonster, slop-no-more v1.0–1.1) stayed within a few points of the original, or went above it. College essay: original 82%; these arms scored 77–91%.
 - Controlled test on a reflection paper (baseline 89%): word-level re-voice only 87%, sentence-boundary reshaping only 81%, **both together 44%**. A humanize-text version scored 35%. Removing just its "…right?" tag and one padded aside raised it to 77%, and blind judges ranked that version last.
-- Small edits of equal quality can move a score by about 7 points either way, so tuning past one pass is chasing noise.
-- `slopscan.py diff` reports **RETAINED** (prose sentences kept nearly verbatim). It tracks these scores: arms that kept 60–90% of sentences scored high, and rewrites that kept 30% or less scored low.
+- The score varied on edits of similar quality. In one comparison it moved from 49% to 56%.
+- In this experiment the **RETAINED** metric (prose sentences kept nearly verbatim) tracked the detector scores. Retention describes how much text changed.
+
+HumanizerPRO reported that the same 34 rewritten inputs passed its ZeroGPT cutoff 29 times on November 27 and 17 times on December 2. HumanizerBench reported a similar directional shift on resubmitted inputs and disagreement between some API labels and percentages. Both reports come from humanizer vendors. ZeroGPT's public methodology does not establish the cause or confirm the proposed fixed-length blocks. [HumanizerPRO](https://humanizerpro.ai/blog/zerogpt-stricter-december-2026) · [HumanizerBench](https://humanizerbench.com/blog/december-2026-ai-humanizer-rankings/) · [ZeroGPT methodology](https://www.zerogpt.com/deep-analyse)
 
 ## 1c. Checks added in v1.4 (2026-10-08)
 A v1.3 rewrite of the doctrinal statement scanned at 4.65 ("typical human range"), and a review still found seven misses. Before any new check got weight, we measured how often it fires on the calibration set above (450-word samples) and on the full-length Brown texts (about 2,000 words each). None of the five separated human from AI text, so all five report as `[info]` with no weight. The index is unchanged on all 1,021 calibration samples (AUC 0.889 overall, 0.868 fiction, 0.793 expository).

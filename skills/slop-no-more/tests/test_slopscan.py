@@ -1,5 +1,6 @@
 """Run: python3 -m unittest discover -s tests   (from the skill directory)"""
 import os, re, sys, unittest
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import slopscan as S
 
@@ -90,6 +91,37 @@ class DiffTests(unittest.TestCase):
         self.assertIn("triad_habit", rising)
         self.assertEqual(rising["triad_habit"][0], 0)
         self.assertEqual(S.diff(before, before)["rising"], [])
+
+    def test_literal_quantities_preserve_units_signs_and_repetitions(self):
+        before = "The trial used −5 mg, then 5%, then 5 percent."
+        after = "The trial used 5mg, then 5 percent."
+        result = S.diff(before, after)
+        changes = {row["quantity"]: (row["before"], row["after"]) for row in result["quantity_changes"]}
+        self.assertEqual(changes, {"-5 mg": (1, 0), "5 mg": (0, 1), "5%": (2, 1)})
+        self.assertEqual(S.diff("It fell by 5%.", "It fell by 5 percent.")["quantity_changes"], [])
+
+    def test_swapped_quantities_are_flagged_at_the_recipient(self):
+        before = "The team assigned 5 cases to Dana and 8 cases to Lee."
+        after = "The team assigned 8 cases to Dana and 5 cases to Lee."
+        result = S.diff(before, after)
+        self.assertEqual(result["quantity_changes"], [])
+        self.assertEqual(result["quantity_context_changes"], [
+            dict(recipient="Dana", before={"5": 1}, after={"8": 1}),
+            dict(recipient="Lee", before={"8": 1}, after={"5": 1}),
+        ])
+
+    def test_claim_hints_do_not_stand_in_for_claim_review(self):
+        result = S.diff("The pilot may help adults if they complete both sessions.", "The pilot helps adults.")
+        self.assertEqual(result["claim_review"]["status"], "not_assessed")
+        self.assertEqual({hint["cue"] for hint in result["claim_review"]["hints"]}, {"condition", "uncertainty"})
+        clean = S.diff("Alice approved the plan.", "The plan was approved.")
+        self.assertEqual(clean["claim_review"]["status"], "not_assessed")
+
+    def test_auto_genre_is_fixed_from_original(self):
+        before, after = "Dear team,\n\nPlease bring your badge.", "Please bring your badge."
+        result = S.diff(before, after)
+        self.assertEqual(result["genre"], "professional")
+        self.assertEqual(result, S.diff(before, after, genre="professional"))
 
 
 HERE = os.path.dirname(__file__)
@@ -228,8 +260,8 @@ class HygieneAndLockTests(unittest.TestCase):
         import io, contextlib, tempfile
         with tempfile.TemporaryDirectory() as td:
             a, b = os.path.join(td, "a.txt"), os.path.join(td, "b.txt")
-            open(a, "w").write("We used the Gaia catalog for every star in the sample.")
-            open(b, "w").write("Every star in the sample came from a catalog.")
+            Path(a).write_text("We used the Gaia catalog for every star in the sample.")
+            Path(b).write_text("Every star in the sample came from a catalog.")
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 S.main(["slopscan.py", "diff", a, b, "--protect", "Gaia catalog", "--genre", "academic"])
@@ -239,22 +271,40 @@ class HygieneAndLockTests(unittest.TestCase):
 class PrefsAndLimitsTests(unittest.TestCase):
     def prefs_file(self, td, body):
         path = os.path.join(td, "preferences.md")
-        open(path, "w").write(body)
+        Path(path).write_text(body)
         return path
 
     def test_load_prefs_layering(self):
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             a = self.prefs_file(td, "---\nban: semicolons, dashes   # comment\nmax_sentence_words:\n---\nnotes")
-            b = os.path.join(td, "b.md"); open(b, "w").write("---\nban: colon\nwords_per_page: 500\n---\n")
+            b = os.path.join(td, "b.md")
+            Path(b).write_text("---\nban: colon\nwords_per_page: 500\n---\n")
             p = S.load_prefs([a, os.path.join(td, "missing.md"), b])
             self.assertEqual(p["ban"], {"colon"})
             self.assertEqual(p["words_per_page"], 500)
             self.assertEqual(len(p["sources"]), 2)
             self.assertEqual(S.load_prefs([a])["ban"], {"semicolon", "dash"})
 
-    def test_shipped_template_bans_nothing(self):
-        p = S.load_prefs([os.path.join(HERE, "..", "preferences.md")])
+    def test_request_overrides_can_reset_or_inherit(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            base = self.prefs_file(td, "---\nban: dash\ncontractions: no\nmax_sentence_words: 12\n---\n")
+            override = Path(td, "override.md")
+            override.write_text("---\nban: none\ncontractions:\nmax_sentence_words: default\n---\n")
+            prefs = S.load_prefs([base, override])
+            self.assertEqual(prefs["ban"], set())
+            self.assertEqual(prefs["contractions"], "no")
+            self.assertIsNone(prefs["max_sentence_words"])
+            override.write_text("---\nban: semicolom\n---\n")
+            with self.assertRaisesRegex(ValueError, r"override\.md:2: invalid punctuation ban"):
+                S.load_prefs([base, override])
+
+    def test_blank_template_bans_nothing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            template = self.prefs_file(td, "---\nban:\nmax_sentence_words:\ncontractions:\n---\n")
+            p = S.load_prefs([template])
         self.assertEqual(p["ban"], set())
         self.assertEqual(p["sources"], [])
 
@@ -266,10 +316,19 @@ class PrefsAndLimitsTests(unittest.TestCase):
         self.assertEqual(v["semicolon"]["count"], 1)
         self.assertEqual(v["dash"]["count"], 3)
         self.assertEqual(S.check_prefs("A well-known, long-term plan for 2019-2020 (Smith 4; Jones 7).", prefs), {})
+        self.assertEqual(S.check_prefs("The estimates agree (Smith et al., 2020; Jones & Stone, 2021).", prefs), {})
 
     def test_colon_label_allowed(self):
         v = S.check_prefs("Statement: Scripture is true.\nThe reason is simple: it says so.", dict(ban={"colon"}))
         self.assertEqual(v["colon"]["count"], 1)
+
+    def test_short_prose_and_numbered_asides_are_checked(self):
+        prefs = dict(ban={"colon", "semicolon"}, max_sentence_words=6, colon_labels={"action owner"})
+        text = "Action owner: Dana.\n\nOne thing: keep the old file (version 2; see below)."
+        self.assertEqual({key: value["count"] for key, value in S.check_prefs(text, prefs).items()},
+                         dict(colon=1, semicolon=1, max_sentence_words=1))
+        self.assertEqual(S.check_prefs("I kept the original form and sent it to the office.", prefs)
+                         ["max_sentence_words"]["count"], 1)
 
     def test_sentence_cap(self):
         long_s = "This sentence keeps going and going with one clause after another until it is far too long to read easily at all. "
@@ -280,8 +339,13 @@ class PrefsAndLimitsTests(unittest.TestCase):
         self.assertEqual(S.parse_range("375"), (None, 375))
         self.assertEqual(S.parse_range("2-3"), (2, 3))
         self.assertEqual(S.parse_range("300 to 375"), (300, 375))
+        self.assertEqual(S.parse_range("=3", "sentences"), (3, 3))
         with self.assertRaises(ValueError):
             S.parse_range("about three")
+        with self.assertRaises(ValueError):
+            S.parse_range("10-3")
+        with self.assertRaises(ValueError):
+            S.parse_range("2.5", "words")
 
     def test_limits(self):
         t = "# Title\n\n" + "One two three four five. " * 20
@@ -291,8 +355,34 @@ class PrefsAndLimitsTests(unittest.TestCase):
         self.assertEqual(st, dict(words="OVER", sentences="UNDER", pages="ok"))
         self.assertEqual([c for c in lim["checks"] if c["limit"] == "words"][0]["over_by_words"], 11)
 
+    def test_limits_compare_before_rounding(self):
+        lim = S.check_limits("word " * 551, dict(pages=S.parse_range("2")))
+        self.assertEqual(lim["pages_est"], 2.0)
+        self.assertEqual(lim["checks"][0]["status"], "OVER")
+        exact = S.check_limits("One sentence.", dict(sentences=S.parse_range("=3")))
+        self.assertEqual(exact["checks"][0]["status"], "UNDER")
+
+    def test_strict_cli_and_qualifying_override(self):
+        import contextlib, io, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            text = Path(td, "draft.txt")
+            text.write_text("I kept this; the rest can go.")
+            base = self.prefs_file(td, "---\nban: semicolon\n---\n")
+            clear = Path(td, "clear.md")
+            clear.write_text("---\nban: none\n---\n")
+            args = ["slopscan.py", "scan", str(text), "--no-prefs", "--prefs", base]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(S.main(args), 0)
+                self.assertEqual(S.main(args + ["--strict"]), 1)
+                self.assertEqual(S.main(args + ["--strict", "--prefs", str(clear)]), 0)
+                self.assertEqual(S.main(args + ["--strict", "--prefs", str(clear), "--sentences", "=2"]), 1)
+                diff = ["slopscan.py", "diff", str(text), str(text), "--no-prefs", "--strict"]
+                self.assertEqual(S.main(diff + ["--protect", "absent"]), 1)
+                self.assertEqual(S.main(diff + ["--protect", "the rest"]), 0)
+
     def test_prefs_command_survives_missing_files(self):
         import io, contextlib, tempfile
+        from unittest.mock import patch
         with tempfile.TemporaryDirectory() as d:
             real = os.path.join(d, "preferences.md")
             with open(real, "w") as fh:
@@ -301,7 +391,7 @@ class PrefsAndLimitsTests(unittest.TestCase):
             S.PREF_PATHS[:] = [real, os.path.join(d, "missing.md")]
             try:
                 out = io.StringIO()
-                with contextlib.redirect_stdout(out):
+                with contextlib.redirect_stdout(out), patch.dict(os.environ, {"SLOP_NO_MORE_BUNDLED_PREFS": "0"}):
                     code = S.main(["slopscan.py", "prefs"])
             finally:
                 S.PREF_PATHS[:] = saved
@@ -337,6 +427,24 @@ class OverlapProfileDocxTests(unittest.TestCase):
         self.assertEqual(S.overlap(paper, [("r", self.SRC)])["sources"][0]["count"], 0)
         self.assertEqual(S.overlap(paper, [("r", self.SRC)], n=5)["sources"][0]["count"], 1)
 
+    def test_overlap_does_not_combine_matches_at_different_source_locations(self):
+        source = "the river meets the valley before the crest diversion river meets the valley before the crest turns"
+        draft = "the river meets the valley before the crest turns"
+        result = S.overlap(draft, [("source", source)])
+        self.assertEqual(result["covered_words"], 9)
+        self.assertEqual(result["sources"][0]["words"], 9)
+        self.assertEqual(sorted(result["sources"][0]["runs"]), [
+            "river meets the valley before the crest turns",
+            "the river meets the valley before the crest",
+        ])
+
+    def test_overlap_finds_unquoted_draft_wording_inside_a_source_quote(self):
+        phrase = "the river meets the valley before the crest"
+        quoted = '"' + phrase + '"'
+        self.assertEqual(S.overlap(phrase, [("source", quoted)])["covered_words"], 8)
+        self.assertEqual(S.overlap(quoted, [("source", phrase)])["covered_words"], 0)
+        self.assertEqual(S.verbatim_runs(quoted, phrase), [])
+
     def test_profile_gaps(self):
         sample = ("I don't love long sentences. I'm short and plain. It's how I talk, and I'd rather keep it that way. " * 16)
         draft = ("The implementation of the comprehensive organizational methodology necessitates considerable deliberation regarding "
@@ -346,6 +454,12 @@ class OverlapProfileDocxTests(unittest.TestCase):
         self.assertTrue({"sent_mean", "contractions_k", "long_words_pct", "nominal_100"} <= keys, keys)
         self.assertEqual(S.compare_profiles(sample, sample)["gaps"], [])
         self.assertFalse(c["sample_too_short"])
+
+    def test_empty_profile_has_no_sentences_or_gap_advice(self):
+        result = S.compare_profiles("", PLAIN)
+        self.assertEqual(result["sample"]["sentences"], 0)
+        self.assertEqual(result["sample"]["short8"], 0)
+        self.assertEqual(result["gaps"], [])
 
     def test_contractions_preference(self):
         v = S.check_prefs('I can\'t go. She said "don\'t" twice. It is fine.', dict(ban=set(), contractions="no"))
