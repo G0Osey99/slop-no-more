@@ -119,7 +119,7 @@ Checked here on 2026-12-09:
 
 - `npx skills-ref validate slop-no-more` (the reference validator from agentskills.io) reports
   `Valid skill`.
-- `python3 -m unittest discover -s slop-no-more/tests` passes, 82 tests.
+- `python3 -m unittest discover -s slop-no-more/tests` passes, 87 tests.
 - `install.sh --dry-run`, `--list`, symlink, `--copy`, and `--force` runs pass in a temporary `HOME`.
 - `tests/test_packaging.py` validates the frontmatter limits, referenced files, portable preference
   paths, and the installer.

@@ -50,13 +50,17 @@ The bundled scanner runs on its own (Python 3, standard library only):
 ```bash
 python3 skills/slop-no-more/scripts/slopscan.py scan draft.txt --genre academic
 python3 skills/slop-no-more/scripts/slopscan.py diff draft.txt draft_revised.txt
+python3 skills/slop-no-more/scripts/slopscan.py verify draft.txt draft_revised.txt --mode rewrite   # one gate
 python3 skills/slop-no-more/scripts/slopscan.py outline draft.txt
-python3 skills/slop-no-more/scripts/slopscan.py diff draft.txt draft_revised.txt --protect "Gaia catalog, IRB"   # lock your own terms
+python3 skills/slop-no-more/scripts/slopscan.py diff draft.txt draft_revised.txt
+python3 skills/slop-no-more/scripts/slopscan.py verify draft.txt draft_revised.txt --mode rewrite   # one gate --protect "Gaia catalog, IRB"   # lock your own terms
 python3 skills/slop-no-more/scripts/slopscan.py scan essay.txt --words 300-375 --strict
 python3 skills/slop-no-more/scripts/slopscan.py scan reply.txt --sentences =3 --strict
 python3 skills/slop-no-more/scripts/slopscan.py overlap paper.docx reading.txt slides.txt   # shared wording for attribution review
 python3 skills/slop-no-more/scripts/slopscan.py profile my_old_paper.docx draft.txt          # draft vs how you actually write
 ```
+
+`verify` is the one gate for a finished edit. It auto-protects time bounds and quotations, then fails on lost names, numbers, references, length drift above 25%, under-editing for a rewrite, and over-editing for polish or text the user says is their own. Pass `--mode rewrite|polish|own`.
 
 The [scoped editing procedure](skills/slop-no-more/references/scoped-edits.md) keeps detector notes separate from the accepted text and preserves everything outside the selected lines. Use `--shape paragraph` when a prose opener should stay one paragraph. The assembler checks replacement shape and common placeholders before it writes the output. Review claims separately.
 

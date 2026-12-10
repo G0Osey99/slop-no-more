@@ -22,6 +22,9 @@ Usage:
   slopscan.py outline FILE          # first and last sentence of every paragraph (outline test, endings)
   slopscan.py overlap PAPER SOURCE [SOURCE ...] [--min 8]   # unquoted draft wording shared with readings
   slopscan.py profile SAMPLE DRAFT  # how the draft differs from a sample of the author's own writing
+  slopscan.py verify ORIGINAL REWRITE [--mode rewrite|polish|own] [--words ...] [--json]
+                                    # one gate: auto-protected literals, structure, length, under-/over-edit
+  slopscan.py version               # print the skill version
   slopscan.py prefs                 # print preferences files and effective rules; missing defaults are fine
 
 Genre aliases: essay = general, email = professional, post = casual. Each genre has its own human
@@ -1410,6 +1413,101 @@ def print_diff(d):
               + ": the rewrite made this worse. Fix it, or say in the notes why it stays.")
 
 
+TIME_PHRASE_RE = re.compile(
+    r"\b(?:before|after|by|until|till|from|through)\s+(?:the\s+)?"
+    r"(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?"
+    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+    r"|january|february|march|april|may|june|july|august|september|october|november|december"
+    r"|\d{1,2}\s+(?:january|february|march|april|may|june|july|august|september|october|november|december))",
+    re.I)
+QUOTE_RE = re.compile(r'"([^"]{3,})"|“([^”]{3,})”')
+
+
+def auto_protect(text):
+    """Literal phrases a rewrite must not change without saying so: time bounds and quotations."""
+    found = []
+    for m in TIME_PHRASE_RE.finditer(text):
+        found.append(m.group(0))
+    for m in QUOTE_RE.finditer(text):
+        found.append(m.group(1) or m.group(2))
+    seen, out = set(), []
+    for x in found:
+        key = x.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(x)
+    return out
+
+
+def verify(orig, new, genre="auto", mode="auto", protect=None, prefs=None, limits=None):
+    """One gate for a finished edit. Auto-protects time bounds and quotations, then checks
+    literals, structure, length, preferences, limits, and under- or over-editing for the mode."""
+    prot = list(protect or []) + auto_protect(orig)
+    d = diff(orig, new, genre=genre, protect=prot, prefs=prefs, limits=limits)
+    blockers, warnings = [], []
+    for item in d.get("missing_locked", []):
+        tokens = re.findall(r"\d+|[A-Z][a-z]+", item)
+        if re.search(r"\d", item) and tokens and all(t in new for t in tokens):
+            continue
+        blockers.append("missing " + item)
+    for item in d.get("new_locked", []):
+        if item.startswith(("name:", "num:")):
+            blockers.append("new " + item)
+    for q in d.get("quantity_changes", []):
+        if q["after"] < q["before"]:
+            blockers.append(f"lost quantity {q['quantity']}: {q['before']} -> {q['after']}")
+        elif q["after"] > q["before"]:
+            blockers.append(f"duplicated quantity {q['quantity']}: {q['before']} -> {q['after']}")
+    for q in d.get("quantity_context_changes", []):
+        blockers.append(f"quantity changed for {q['recipient']}")
+    if d["structure"]["after"]["list_items"] < d["structure"]["before"]["list_items"]:
+        blockers.append("list items were removed or folded into prose")
+    if d.get("prefs") and d["prefs"].get("violations"):
+        blockers.extend("preference: " + x for x in d["prefs"]["violations"])
+    if d.get("limits"):
+        for c in d["limits"].get("checks", []):
+            if c["status"] != "ok":
+                blockers.append(f"{c['limit']} {c['value']} is {c['status']} ({c['min']}-{c['max']})")
+    if not (d.get("limits") and d["limits"].get("checks")):
+        if d["length"]["before"] >= 60 and abs(d["length"]["change_pct"]) > 25:
+            blockers.append(f"length {d['length']['change_pct']:+}% is outside 25%")
+    words = len(orig.split())
+    rt = d["retained"]
+    ratio = rt["kept"] / rt["total"] if rt["total"] else None
+    if mode == "rewrite" and words >= 80 and ratio is not None and ratio > 0.85:
+        blockers.append(f"under-edit: {100 * ratio:.0f}% of sentences kept, but the request was a rewrite")
+    if mode in ("polish", "own") and words >= 80 and ratio is not None:
+        cap = 0.6 if mode == "own" else 0.5
+        if ratio < cap:
+            blockers.append(f"over-edit: only {100 * ratio:.0f}% of sentences kept in {mode} mode")
+    return {"mode": mode, "blockers": blockers, "warnings": warnings,
+            "retained": rt, "length": d["length"], "auto_protected": auto_protect(orig), "detail": d}
+
+
+def print_verify(v):
+    rt, L = v["retained"], v["length"]
+    ratio = f"{100 * rt['kept'] // rt['total']}% kept" if rt["total"] else "no prose sentences"
+    print(f"VERIFY  mode={v['mode']}  {ratio}  length {L['change_pct']:+}%")
+    if v["auto_protected"]:
+        print("AUTO-PROTECTED  " + "; ".join(v["auto_protected"][:10]))
+    if v["blockers"]:
+        print("BLOCKERS")
+        for b in v["blockers"]:
+            print("  - " + b)
+        print("Fix these and rerun verify. Do not return the text while verify exits nonzero.")
+    else:
+        print("PASS  no blockers")
+
+
+def skill_version():
+    try:
+        with open(os.path.join(HERE, "..", "SKILL.md"), encoding="utf-8") as fh:
+            m = re.search(r'^\s+version:\s*"?([\w.-]+)"?', fh.read(), re.M)
+        return m.group(1) if m else "unknown"
+    except OSError:
+        return "unknown"
+
+
 def outline(text):
     """First and last sentence of every prose paragraph, with hint tags on the last."""
     lex = load_lex()
@@ -1488,7 +1586,8 @@ def print_pref_files(paths, prefs):
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = {"prefs": 0, "scan": 1, "diff": 2, "overlap": 2, "profile": 2, "outline": 1}
+    commands = {"prefs": 0, "version": 0, "scan": 1, "diff": 2, "verify": 2,
+                "overlap": 2, "profile": 2, "outline": 1}
     parser.add_argument("command", choices=commands)
     parser.add_argument("files", nargs="*")
     parser.add_argument("--json", action="store_true")
@@ -1504,6 +1603,7 @@ def main(argv):
     parser.add_argument("--pages")
     parser.add_argument("--sentences")
     parser.add_argument("--min", type=int, default=RUN_MIN)
+    parser.add_argument("--mode", default="auto", choices=("auto", "rewrite", "polish", "own"))
     if len(argv) < 2:
         parser.print_help()
         return 0
@@ -1511,6 +1611,9 @@ def main(argv):
     cmd, args = opts.command, opts.files
     if len(args) < commands[cmd] or (cmd != "overlap" and len(args) != commands[cmd]):
         parser.error(f"{cmd} requires {'at least ' if cmd == 'overlap' else ''}{commands[cmd]} file argument(s)")
+    if cmd == "version":
+        print("slop-no-more " + skill_version())
+        return 0
     if opts.strict and cmd not in ("scan", "diff"):
         parser.error("--strict requires scan or diff")
     if opts.min < 1 or opts.top < 0:
@@ -1538,6 +1641,10 @@ def main(argv):
         result = diff(read(args[0]), read(args[1]), genre=opts.genre,
                       protect=parse_terms(opts.protect), prefs=prefs, limits=limits)
         printer = print_diff
+    elif cmd == "verify":
+        result = verify(read(args[0]), read(args[1]), genre=opts.genre, mode=opts.mode,
+                        protect=parse_terms(opts.protect), prefs=prefs, limits=limits)
+        printer = print_verify
     elif cmd == "overlap":
         result = overlap(read(args[0]), [(os.path.basename(x), read(x)) for x in args[1:]], opts.min)
         printer = print_overlap
@@ -1551,6 +1658,8 @@ def main(argv):
         print(json.dumps(result, indent=1))
     else:
         printer(result)
+    if cmd == "verify":
+        return 1 if result["blockers"] else 0
     if not isinstance(result, dict):
         return 0
     length = result.get("length") or {}

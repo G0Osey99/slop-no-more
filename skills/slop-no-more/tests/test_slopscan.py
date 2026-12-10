@@ -530,5 +530,50 @@ class SkillFileTests(unittest.TestCase):
                 self.assertNotRegex(fh.read(), r"\{[A-Z_]+\}", name)
 
 
+class VerifyTests(unittest.TestCase):
+    def cli(self, *args):
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()):
+            return S.main(["slopscan.py", *args])
+
+    def files(self, d, a, b):
+        pa, pb = Path(d, "a.txt"), Path(d, "b.txt")
+        pa.write_text(a, encoding="utf-8")
+        pb.write_text(b, encoding="utf-8")
+        return str(pa), str(pb)
+
+    def test_blocks_time_phrase_change(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            a, b = self.files(d, "Send the IDs before Friday.", "Send the IDs by Friday.")
+            self.assertEqual(self.cli("verify", a, b, "--mode", "polish", "--no-prefs"), 1)
+
+    def test_blocks_noop_rewrite(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            text = " ".join(["word"] * 100)
+            a, b = self.files(d, text, text)
+            self.assertEqual(self.cli("verify", a, b, "--mode", "rewrite", "--no-prefs"), 1)
+
+    def test_blocks_heavy_polish(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            a, b = self.files(d, " ".join(["word"] * 100), " ".join(["different"] * 100))
+            self.assertEqual(self.cli("verify", a, b, "--mode", "polish", "--no-prefs"), 1)
+
+    def test_passes_clean_small_edit(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            a, b = self.files(d, "the plan is clear and the room is booked",
+                              "the plan is clear and the room is reserved")
+            self.assertEqual(self.cli("verify", a, b, "--no-prefs"), 0)
+
+    def test_version_matches_skill_file(self):
+        skill = Path(S.__file__).resolve().parents[1] / "SKILL.md"
+        expected = re.search(r'version:\s*"?([\w.-]+)', skill.read_text(encoding="utf-8")).group(1)
+        self.assertEqual(S.skill_version(), expected)
+        self.assertEqual(self.cli("version"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
