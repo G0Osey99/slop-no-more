@@ -25,6 +25,7 @@ Usage:
   slopscan.py verify ORIGINAL REWRITE [--mode rewrite|polish|own] [--words ...] [--json]
                                     # one gate: auto-protected literals, structure, length, under-/over-edit
   slopscan.py version               # print the skill version
+  slopscan.py doctor [--check]      # environment and version check, optional GitHub release check
   slopscan.py prefs                 # print preferences files and effective rules; missing defaults are fine
 
 Genre aliases: essay = general, email = professional, post = casual. Each genre has its own human
@@ -1487,7 +1488,7 @@ def verify(orig, new, genre="auto", mode="auto", protect=None, prefs=None, limit
 def print_verify(v):
     rt, L = v["retained"], v["length"]
     ratio = f"{100 * rt['kept'] // rt['total']}% kept" if rt["total"] else "no prose sentences"
-    print(f"VERIFY  mode={v['mode']}  {ratio}  length {L['change_pct']:+}%")
+    print(f"VERIFY  v{skill_version()}  mode={v['mode']}  {ratio}  length {L['change_pct']:+}%")
     if v["auto_protected"]:
         print("AUTO-PROTECTED  " + "; ".join(v["auto_protected"][:10]))
     if v["blockers"]:
@@ -1497,6 +1498,26 @@ def print_verify(v):
         print("Fix these and rerun verify. Do not return the text while verify exits nonzero.")
     else:
         print("PASS  no blockers")
+
+
+def doctor(check=False):
+    import platform
+    print("slop-no-more " + skill_version())
+    print("python " + platform.python_version())
+    print("skill dir " + os.path.normpath(os.path.join(HERE, "..")))
+    print("preferences " + (", ".join(os.path.normpath(p) for p in PREF_PATHS) or "none"))
+    if not check:
+        return
+    try:
+        from urllib.request import Request, urlopen
+        req = Request("https://api.github.com/repos/G0Osey99/slop-no-more/releases/latest",
+                      headers={"User-Agent": "slop-no-more-doctor"})
+        with urlopen(req, timeout=6) as stream:
+            latest = json.load(stream).get("tag_name", "").lstrip("v")
+        state = "up to date" if latest == skill_version() else "update available"
+        print("latest release " + (latest or "unknown") + " (" + state + ")")
+    except Exception as exc:  # network or rate limit: report, never fail the edit
+        print("latest release unknown (" + str(exc)[:70] + ")")
 
 
 def skill_version():
@@ -1586,7 +1607,7 @@ def print_pref_files(paths, prefs):
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = {"prefs": 0, "version": 0, "scan": 1, "diff": 2, "verify": 2,
+    commands = {"prefs": 0, "version": 0, "doctor": 0, "scan": 1, "diff": 2, "verify": 2,
                 "overlap": 2, "profile": 2, "outline": 1}
     parser.add_argument("command", choices=commands)
     parser.add_argument("files", nargs="*")
@@ -1604,6 +1625,7 @@ def main(argv):
     parser.add_argument("--sentences")
     parser.add_argument("--min", type=int, default=RUN_MIN)
     parser.add_argument("--mode", default="auto", choices=("auto", "rewrite", "polish", "own"))
+    parser.add_argument("--check", action="store_true", help="with doctor, compare with the latest GitHub release")
     if len(argv) < 2:
         parser.print_help()
         return 0
@@ -1613,6 +1635,9 @@ def main(argv):
         parser.error(f"{cmd} requires {'at least ' if cmd == 'overlap' else ''}{commands[cmd]} file argument(s)")
     if cmd == "version":
         print("slop-no-more " + skill_version())
+        return 0
+    if cmd == "doctor":
+        doctor(opts.check)
         return 0
     if opts.strict and cmd not in ("scan", "diff"):
         parser.error("--strict requires scan or diff")

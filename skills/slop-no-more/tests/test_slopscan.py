@@ -568,6 +568,9 @@ class VerifyTests(unittest.TestCase):
                               "the plan is clear and the room is reserved")
             self.assertEqual(self.cli("verify", a, b, "--no-prefs"), 0)
 
+    def test_doctor_returns_zero(self):
+        self.assertEqual(self.cli("doctor"), 0)
+
     def test_version_matches_skill_file(self):
         skill = Path(S.__file__).resolve().parents[1] / "SKILL.md"
         expected = re.search(r'version:\s*"?([\w.-]+)', skill.read_text(encoding="utf-8")).group(1)

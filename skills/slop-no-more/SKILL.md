@@ -4,7 +4,7 @@ description: Rewrite or review human-facing writing (papers, reflections, statem
 license: MIT
 compatibility: Any host that implements the Agent Skills format and can run local commands (Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode, DeepSeek Harness). Python 3.8+ for scripts; no network access; reads .txt, .md and .docx.
 metadata:
-  version: "1.9.9"
+  version: "1.9.10"
 ---
 
 # Slop No More
@@ -104,7 +104,7 @@ Give the final text (or write the file), then brief notes:
 - **Mode**: rewrite or polish, and if you polished a draft the user asked you to rewrite, the reason in one line.
 - **What changed**: a brief list when you made edits. If you returned the original, give the reason in one line.
 - **Needs you**: any `[TODO]`, any place where the meaning was ambiguous, and any convention you preserved on purpose. For each unnamed source ("Some theologians argue…", `vague_attribution`), ask the user who it is. Never invent a name or citation.
-- **Checks**: literal checks and claim review reported separately, followed by preferences and limits. Say what remains unverified. If you give the scan index, describe it as a pattern score. If the meaning check ran, name any finding you set aside and why.
+- **Checks**: the skill version from the `verify` header, then literal checks and claim review reported separately, followed by preferences and limits. Say what remains unverified. If you give the scan index, describe it as a pattern score. If the meaning check ran, name any finding you set aside and why.
 
 Don't return intermediate drafts. In review mode, return findings only: layer, quoted line, fix in a few words, worst first, with no authorship verdict.
 
@@ -131,6 +131,6 @@ Use the scan to locate passages to inspect. Formal tone suits formal venues, and
 | `references/fiction.md` | Stories, personal narrative, creative nonfiction |
 | `references/evidence.md` | When the user asks why, or you need the numbers behind a rule |
 | `preferences.md` | Always, before step 1, through `slopscan.py prefs`: the user's standing punctuation and wording rules |
-| `scripts/slopscan.py` | `scan`, `diff`, `verify` (one gate: auto-protected literals, structure, length, under- and over-editing), `outline`, `overlap`, `profile`, `version`; preference and limit checks; reads .txt, .md, .docx; Python 3 standard library only |
+| `scripts/slopscan.py` | `scan`, `diff`, `verify` (one gate: auto-protected literals, structure, length, under- and over-editing), `outline`, `overlap`, `profile`, `version`, `doctor`; preference and limit checks; reads .txt, .md, .docx; Python 3 standard library only |
 | `prompts/meaning_check.txt` | Step 7: the meaning-check subagent's prompt, sent as written |
 | `scripts/cross_review.sh` | Optional review by a different model family at the user's request (Codex, Gemini, or Claude CLI) |

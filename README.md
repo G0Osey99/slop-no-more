@@ -1,5 +1,7 @@
 # Slop No More
 
+[![CI](https://github.com/G0Osey99/slop-no-more/actions/workflows/ci.yml/badge.svg)](https://github.com/G0Osey99/slop-no-more/actions/workflows/ci.yml)
+
 A portable Agent Skill that rewrites or reviews human-facing writing (papers, statements, application essays, cover letters, emails, posts, docs, fiction) so it reads as written by a specific person for a specific reader, without changing what it says.
 
 It follows the [Agent Skills specification](https://agentskills.io/specification), so the same folder runs in Claude Code, OpenAI Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode, DeepSeek Harness, and other hosts that read `SKILL.md`.
@@ -49,9 +51,11 @@ The bundled scanner runs on its own (Python 3, standard library only):
 
 ```bash
 python3 skills/slop-no-more/scripts/slopscan.py scan draft.txt --genre academic
+python3 skills/slop-no-more/scripts/slopscan.py doctor --check
 python3 skills/slop-no-more/scripts/slopscan.py diff draft.txt draft_revised.txt
 python3 skills/slop-no-more/scripts/slopscan.py verify draft.txt draft_revised.txt --mode rewrite   # one gate
 python3 skills/slop-no-more/scripts/slopscan.py outline draft.txt
+python3 skills/slop-no-more/scripts/slopscan.py doctor --check
 python3 skills/slop-no-more/scripts/slopscan.py diff draft.txt draft_revised.txt
 python3 skills/slop-no-more/scripts/slopscan.py verify draft.txt draft_revised.txt --mode rewrite   # one gate --protect "Gaia catalog, IRB"   # lock your own terms
 python3 skills/slop-no-more/scripts/slopscan.py scan essay.txt --words 300-375 --strict

@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests
+        run: python3 -m unittest discover -s skills/slop-no-more/tests -v
+      - name: Compile scripts
+        run: python3 -m py_compile skills/slop-no-more/scripts/*.py
+      - name: Check manifests
+        run: |
+          python3 -m json.tool .claude-plugin/plugin.json > /dev/null
+          python3 -m json.tool .claude-plugin/marketplace.json > /dev/null
+      - name: Check version consistency
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, sys
+          skill = pathlib.Path("skills/slop-no-more/SKILL.md").read_text(encoding="utf-8")
+          version = re.search(r'^\s+version:\s*"([^"]+)"', skill, re.M).group(1)
+          plugin = json.loads(pathlib.Path(".claude-plugin/plugin.json").read_text())["version"]
+          market = json.loads(pathlib.Path(".claude-plugin/marketplace.json").read_text())["plugins"][0]["version"]
+          print(f"skill {version}  plugin {plugin}  marketplace {market}")
+          if not (version == plugin == market):
+              sys.exit("version mismatch")
+          PY
+      - name: Installer dry run
+        run: bash install.sh --dry-run > /dev/null
+      - name: Validate skill format
+        run: npx -y skills-ref@latest validate skills/slop-no-more
