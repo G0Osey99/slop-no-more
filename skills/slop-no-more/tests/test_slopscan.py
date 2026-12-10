@@ -24,6 +24,14 @@ class ScanTests(unittest.TestCase):
         for key in ("chatbot_residue", "stock_phrases", "not_x_but_y", "ing_rider", "self_answered_question", "ai_vocabulary"):
             self.assertIn(key, r["findings"], key)
 
+    def test_scan_with_prefs_survives_many_sentences(self):
+        text = " ".join(f"Sentence number {i} has a few ordinary words in it." for i in range(1, 10))
+        prefs = dict(ban={"semicolon"}, max_sentence_words=None, words_per_page=275,
+                     contractions=None, colon_labels=set(), sources=["test"])
+        result = S.scan(text, prefs=prefs)
+        self.assertIn("findings", result)
+        self.assertIsNotNone(result["prefs"])
+
     def test_plain_scores_low(self):
         r = S.scan(PLAIN)
         self.assertLess(r["index"], 5)
@@ -397,6 +405,15 @@ class PrefsAndLimitsTests(unittest.TestCase):
                 b.write_text("the plan is easy to follow")
                 self.assertEqual(S.main(["slopscan.py", "diff", str(a), str(b),
                                          "--no-prefs", "--strict"]), 0)
+                long_a = " ".join(["word"] * 100)
+                long_b = " ".join(["word"] * 70)
+                a.write_text(long_a); b.write_text(long_b)
+                drift = ["slopscan.py", "diff", str(a), str(b), "--no-prefs", "--strict"]
+                self.assertEqual(S.main(drift), 1)
+                self.assertEqual(S.main(drift + ["--max-change", "50"]), 0)
+                outline_text = " ".join(f"Sentence {i} is here." for i in range(1, 10))
+                a.write_text(outline_text)
+                self.assertEqual(S.main(["slopscan.py", "outline", str(a)]), 0)
 
     def test_prefs_command_survives_missing_files(self):
         import io, contextlib, tempfile

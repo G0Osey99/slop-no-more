@@ -13,7 +13,8 @@ Usage:
       --words 375 | --words 300-375   --pages 2-3   --sentences =3
       Bare numbers are maxima. Use =N for an exact count.
       --strict exits 1 on preference violations, failed limits, absent protected terms, or
-      literal changes (dropped names, numbers, references, or flattened lists).
+      literal changes (dropped names, numbers, references, or flattened lists), or a length
+      change above 20% with no explicit limit (override with --max-change PCT).
   and apply preferences.md (this skill's folder, then $SLOP_NO_MORE_PREFS,
   ~/.config/slop-no-more/preferences.md, or ~/.claude/slop-no-more/preferences.md):
       SLOP_NO_MORE_BUNDLED_PREFS=1 skips every personal preference file
@@ -614,16 +615,16 @@ def scan(text, genre="auto", top=8, bands=None, prefs=None, limits=None):
         mid = Counter()
         stance = Counter()
         for s in sents:
-            raw = words_of(s)
-            for i in range(1, len(raw) - 2):
-                tri3 = raw[i : i + 3]
+            toks = words_of(s)
+            for i in range(1, len(toks) - 2):
+                tri3 = toks[i : i + 3]
                 if any(x[:1].isupper() and x != "I" for x in tri3):
                     continue
                 mid[" ".join(tri3).lower()] += 1
-            for i in range(len(raw) - 1):
-                if raw[i][:1].isupper() or raw[i + 1][:1].isupper():
+            for i in range(len(toks) - 1):
+                if toks[i][:1].isupper() or toks[i + 1][:1].isupper():
                     continue
-                a_, b_ = raw[i].lower(), raw[i + 1].lower()
+                a_, b_ = toks[i].lower(), toks[i + 1].lower()
                 if (a_.endswith("ly") or b_.endswith("ly")) and not ({a_, b_} & FUNCTION_WORDS) and len(a_) > 2 and len(b_) > 2:
                     stance[a_ + " " + b_] += 1
         seen = {f for f, _ in frames}
@@ -1497,6 +1498,8 @@ def main(argv):
     parser.add_argument("--prefs", action="append", default=[])
     parser.add_argument("--no-prefs", action="store_true")
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--max-change", type=float, default=None,
+                        help="with --strict, fail when the length changes by more than this percent")
     parser.add_argument("--words")
     parser.add_argument("--pages")
     parser.add_argument("--sentences")
@@ -1548,6 +1551,16 @@ def main(argv):
         print(json.dumps(result, indent=1))
     else:
         printer(result)
+    if not isinstance(result, dict):
+        return 0
+    length = result.get("length") or {}
+    limit_rows = (result.get("limits") or {}).get("checks", [])
+    drift_cap = opts.max_change if opts.max_change is not None else 20.0
+    length_drift = (
+        not limit_rows
+        and length.get("before", 0) >= 60
+        and abs(length.get("change_pct", 0)) > drift_cap
+    )
     structure = result.get("structure") or {}
     lists_dropped = (structure.get("after", {}).get("list_items", 0)
                      < structure.get("before", {}).get("list_items", 0))
@@ -1563,6 +1576,7 @@ def main(argv):
         or any(check["status"] != "ok" for check in (result["limits"] or {}).get("checks", []))
         or any(not term["after"] for term in result.get("protected", []))
         or literal_fail
+        or length_drift
     ):
         return 1
     return 0
